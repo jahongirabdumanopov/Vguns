@@ -1,0 +1,5 @@
+shot_id,angle,label,shot_size,height,movement,subject,fov,min_hold_s,max_hold_s,triggers,purpose
+FPV_Stabilized,FPV,First person,CloseUp,EyeLevel,HeadLocked,player view,80,3,14,active shooting; steady aiming; enemy close in front,Player's own view with head jitter and roll removed so viewers do not get motion sick
+WIDE_Overview,WIDE,Wide,Wide,High,Crane,player + nearby enemies,62,3,8,wave started; several enemies around; player under fire; fast head motion,High three-quarter shot behind the player that shows the arena and where the enemies are
+ORBIT_Player,ORBIT,Orbit,MediumWide,EyeLevel,Orbit,player avatar,58,3,9,downtime; between waves; reloading; low health,Slow orbit around the player during quiet moments
+CINE_Action,CINE,Cinematic,Medium,EyeLevel,Dolly,player + enemy that just died (or the player's death),50,2.2,3.6,enemy killed; multi-kill; bullet time; player death,"Short dramatic side-on shot with a slow push-in, then back to the game"

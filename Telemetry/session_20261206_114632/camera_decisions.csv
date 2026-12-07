@@ -1,0 +1,4 @@
+t,from_angle,from_shot,to_angle,to_shot,source,trigger,confidence,p_fpv,p_wide,p_orbit,p_cine,held_s,reason
+10.439,FPV,FPV_Stabilized,WIDE,WIDE_Overview,AI,-,0.619,0.213,0.619,0.167,0.001,10.416,Situation -> WIDE (p=0.62): 5 enemies around | Overview
+17.103,WIDE,WIDE_Overview,FPV,FPV_Stabilized,AI,-,0.6,0.6,0.219,0.181,0.001,6.662,Situation -> FPV (p=0.60) | Stabilized
+32.312,FPV,FPV_Stabilized,CINE,CINE_Action,Viewer,-,0.001,0.011,0.779,0.21,0.001,15.21,Viewer override -> CINE | Action

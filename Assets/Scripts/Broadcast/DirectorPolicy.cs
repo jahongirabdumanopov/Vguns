@@ -1,12 +1,10 @@
-using System;
-using System.IO;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace VGuns.Broadcast
 {
     /// <summary>
-    /// Feature vector the director model sees. Order MUST match FEATURES in
-    /// Tools/DirectorTraining/train_director.py.
+    /// Feature vector the director sees every tick (also logged to director_ticks.csv).
     /// </summary>
     public static class DirectorFeatures
     {
@@ -14,11 +12,16 @@ namespace VGuns.Broadcast
         {
             "health_frac", "low_health", "enemies_alive", "nearest_enemy_dist", "enemies_in_range",
             "shots_2s", "hits_taken_3s", "kills_3s", "head_ang_speed", "player_speed",
-            "time_in_shot", "cur_fpv", "cur_tpv", "cur_cine", "dead",
-            "kill_recent", "hit_recent", "wave_recent", "reloading", "bullet_time"
+            "time_in_shot", "cur_fpv", "cur_wide", "cur_orbit", "cur_cine",
+            "dead", "kill_recent", "hit_recent", "wave_recent", "reloading", "bullet_time"
         };
 
-        public const int Count = 20;
+        public const int Count = 21;
+
+        public const int HealthFrac = 0, LowHealth = 1, EnemiesAlive = 2, NearestDist = 3, InRange = 4,
+                         Shots = 5, HitsTaken = 6, Kills = 7, HeadAngSpeed = 8, PlayerSpeed = 9,
+                         TimeInShot = 10, CurFpv = 11, Dead = 15, KillRecent = 16, HitRecent = 17,
+                         WaveRecent = 18, Reloading = 19, BulletTime = 20;
 
         public static void Build(GameStateTracker s, CameraAngle current, float timeInShot, float[] f)
         {
@@ -34,168 +37,172 @@ namespace VGuns.Broadcast
             f[8] = Mathf.Clamp01(s.HeadAngularSpeed / 180f);
             f[9] = Mathf.Clamp01(s.PlayerSpeed / 3f);
             f[10] = Mathf.Clamp(timeInShot / 12f, 0f, 1.5f);
-            f[11] = current == CameraAngle.FirstPerson ? 1f : 0f;
-            f[12] = current == CameraAngle.ThirdPerson ? 1f : 0f;
-            f[13] = current == CameraAngle.Cinematic ? 1f : 0f;
-            f[14] = s.IsDead ? 1f : 0f;
-            f[15] = now - s.LastKillTime <= 1.5f ? 1f : 0f;
-            f[16] = now - s.LastHitTime <= 1.0f ? 1f : 0f;
-            f[17] = now - s.LastWaveTime <= 3.0f ? 1f : 0f;
-            f[18] = s.IsReloading ? 1f : 0f;
-            f[19] = s.BulletTime ? 1f : 0f;
+            for (int i = 0; i < CameraTaxonomy.AngleCount; i++) f[CurFpv + i] = (int)current == i ? 1f : 0f;
+            f[15] = s.IsDead ? 1f : 0f;
+            f[16] = now - s.LastKillTime <= 1.5f ? 1f : 0f;
+            f[17] = now - s.LastHitTime <= 1.0f ? 1f : 0f;
+            f[18] = now - s.LastWaveTime <= 3.0f ? 1f : 0f;
+            f[19] = s.IsReloading ? 1f : 0f;
+            f[20] = s.BulletTime ? 1f : 0f;
         }
-    }
-
-    [Serializable]
-    public class PolicyData
-    {
-        public string name;
-        public string version;
-        public string trainedAt;
-        public string[] features;
-        public string[] classes;
-        public int hidden;
-        public float[] mean;
-        public float[] std;
-        public float[] W1;
-        public float[] b1;
-        public float[] W2;
-        public float[] b2;
-        public float valAccuracy;
-        public int trainSamples;
-        public int humanSamples;
     }
 
     /// <summary>
-    /// Trained MLP policy (features -> tanh hidden -> softmax over FPV/TPV/CINE).
-    /// Loads Resources/DirectorAI/director_policy.json, or an override file
-    /// director_policy.json placed in the Telemetry root folder (lets you drop in a
-    /// retrained model without rebuilding).
+    /// Utility-scoring camera brain. Every angle gets a score built from named, weighted
+    /// considerations (shooting, enemies around, head motion, events, shot fatigue...).
+    /// The highest score wins; each contribution is kept so every cut can be explained.
+    /// Deterministic: the same situation always gives the same choice.
     /// </summary>
     public class DirectorPolicy
     {
-        PolicyData data;
-        float[] z = new float[DirectorFeatures.Count];
-        float[] h;
-        public bool Loaded { get; private set; }
-        public string Source { get; private set; }
-        public string Name { get { return Loaded ? data.name + " " + data.version : "Rule baseline (no model)"; } }
-        public float ValAccuracy { get { return Loaded ? data.valAccuracy : 0f; } }
-        public int TrainSamples { get { return Loaded ? data.trainSamples : 0; } }
-        public int HumanSamples { get { return Loaded ? data.humanSamples : 0; } }
+        public string Name { get { return "Utility director v2 (4 angles)"; } }
+        public bool Loaded { get { return true; } }
+        public float ValAccuracy { get { return 0f; } }
+        public int TrainSamples { get { return 0; } }
+        public int HumanSamples { get { return 0; } }
+
+        /// <summary>Raw utility per angle from the last Score() call.</summary>
+        public readonly float[] Scores = new float[CameraTaxonomy.AngleCount];
+
+        struct Term { public float Value; public string Text; }
+        readonly List<Term>[] terms =
+        {
+            new List<Term>(), new List<Term>(), new List<Term>(), new List<Term>()
+        };
+
+        /// <summary>Comfortable shot length per angle before the shot starts to feel stale.</summary>
+        static readonly float[] Typical = { 9f, 5f, 6f, 2.6f };
 
         public static DirectorPolicy Load(string telemetryRoot)
         {
-            var p = new DirectorPolicy();
-            try
-            {
-                string overridePath = string.IsNullOrEmpty(telemetryRoot) ? null : Path.Combine(telemetryRoot, "director_policy.json");
-                if (overridePath != null && File.Exists(overridePath))
-                {
-                    p.TryParse(File.ReadAllText(overridePath), overridePath);
-                }
-                if (!p.Loaded)
-                {
-                    var ta = Resources.Load<TextAsset>("DirectorAI/director_policy");
-                    if (ta != null) p.TryParse(ta.text, "Resources/DirectorAI/director_policy.json");
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning("[DirectorAI] Could not load policy: " + ex.Message);
-            }
-            if (!p.Loaded) Debug.LogWarning("[DirectorAI] No trained policy found - using rule baseline.");
-            else Debug.Log("[DirectorAI] Loaded policy '" + p.Name + "' from " + p.Source);
-            return p;
+            return new DirectorPolicy();
         }
 
-        void TryParse(string json, string source)
+        void Add(CameraAngle a, float v, string why)
         {
-            var d = JsonUtility.FromJson<PolicyData>(json);
-            int F = DirectorFeatures.Count;
-            if (d == null || d.hidden <= 0 || d.mean == null || d.mean.Length != F || d.std == null || d.std.Length != F
-                || d.W1 == null || d.W1.Length != d.hidden * F || d.b1 == null || d.b1.Length != d.hidden
-                || d.W2 == null || d.W2.Length != 3 * d.hidden || d.b2 == null || d.b2.Length != 3)
-            {
-                Debug.LogWarning("[DirectorAI] Policy file " + source + " has the wrong shape - ignored.");
-                return;
-            }
-            data = d;
-            h = new float[d.hidden];
-            Loaded = true;
-            Source = source;
+            if (Mathf.Abs(v) < 1e-4f) return;
+            Scores[(int)a] += v;
+            if (why != null) terms[(int)a].Add(new Term { Value = v, Text = why });
         }
 
-        /// <summary>Writes P(FPV), P(TPV), P(CINE) into probs.</summary>
-        public void Predict(float[] f, float[] probs)
+        /// <summary>
+        /// Scores the four angles and writes softmax probabilities into probs.
+        /// cinematicAllowed = false while the cinematic cooldown is running.
+        /// </summary>
+        public void Predict(float[] f, CameraAngle current, float held, bool cinematicAllowed, float[] probs)
         {
-            if (!Loaded)
+            for (int i = 0; i < Scores.Length; i++) { Scores[i] = 0f; terms[i].Clear(); }
+
+            float enemies = f[DirectorFeatures.EnemiesAlive] * 8f;
+            float inRange = f[DirectorFeatures.InRange];
+            float shots = f[DirectorFeatures.Shots];
+            float angs = f[DirectorFeatures.HeadAngSpeed];
+            float steady = 1f - Mathf.Min(angs, 1f);
+
+            if (f[DirectorFeatures.Dead] > 0.5f)
             {
-                HeuristicDirector.Predict(f, probs);
+                Add(CameraAngle.Cinematic, 10f, "player died");
+                Add(CameraAngle.FirstPerson, -10f, null);
+                Finish(current, held, probs, true);
                 return;
             }
-            int F = DirectorFeatures.Count, H = data.hidden;
-            for (int i = 0; i < F; i++) z[i] = (f[i] - data.mean[i]) / data.std[i];
-            for (int j = 0; j < H; j++)
+
+            // Base preference: the player's own view is the default broadcast angle.
+            Add(CameraAngle.FirstPerson, 1.2f, null);
+            Add(CameraAngle.Wide, 0.3f, null);
+            Add(CameraAngle.Orbit, 0.4f, null);
+            Add(CameraAngle.Cinematic, -3f, null);
+
+            // Fighting: show what the player is aiming at.
+            Add(CameraAngle.FirstPerson, 2.0f * shots * steady, "shooting with steady aim");
+            Add(CameraAngle.FirstPerson, 1.0f * inRange * steady, "enemy in front");
+
+            // Fast head turns make the first-person view unwatchable.
+            if (angs > 0.45f)
             {
-                float a = data.b1[j];
-                int row = j * F;
-                for (int i = 0; i < F; i++) a += data.W1[row + i] * z[i];
-                h[j] = (float)Math.Tanh(a);
+                float k = (angs - 0.45f) / 0.55f;
+                Add(CameraAngle.FirstPerson, -3f * k, null);
+                Add(CameraAngle.Wide, 1.6f * k, "fast head motion");
+                Add(CameraAngle.Orbit, 0.6f * k, "fast head motion");
             }
-            for (int c = 0; c < 3; c++)
+
+            // Several enemies: the wide shot explains the fight.
+            if (enemies >= 3f) Add(CameraAngle.Wide, 1.3f * Mathf.Clamp01((enemies - 2f) / 4f) * (1f - 0.6f * shots), Mathf.RoundToInt(enemies) + " enemies around");
+            if (f[DirectorFeatures.HitRecent] > 0.5f) Add(CameraAngle.Wide, 1.0f, "player under fire");
+            Add(CameraAngle.Wide, 0.6f * f[DirectorFeatures.HitsTaken], null);
+            if (f[DirectorFeatures.WaveRecent] > 0.5f) Add(CameraAngle.Wide, 3.0f, "new wave");
+
+            // Quiet moments: show the player.
+            if (enemies < 0.5f && shots < 0.01f)
             {
-                float o = data.b2[c];
-                int row = c * H;
-                for (int j = 0; j < H; j++) o += data.W2[row + j] * h[j];
-                probs[c] = o;
+                Add(CameraAngle.Orbit, 2.0f, "downtime");
+                Add(CameraAngle.FirstPerson, -0.4f, null);
             }
-            Softmax(probs, 1f);
+            if (f[DirectorFeatures.Reloading] > 0.5f)
+            {
+                if (inRange > 0.01f) Add(CameraAngle.Wide, 0.6f, "reloading under pressure");
+                else Add(CameraAngle.Orbit, 0.7f, "reloading");
+            }
+            if (f[DirectorFeatures.LowHealth] > 0.5f) Add(CameraAngle.Orbit, 0.5f, "low health");
+
+            // Big moments: cinematic.
+            if (f[DirectorFeatures.KillRecent] > 0.5f)
+                Add(CameraAngle.Cinematic, 4.5f + 1.5f * f[DirectorFeatures.Kills], f[DirectorFeatures.Kills] > 0.5f ? "multi-kill" : "enemy killed");
+            if (f[DirectorFeatures.BulletTime] > 0.5f) Add(CameraAngle.Cinematic, 3.5f, "bullet time");
+            if (!cinematicAllowed) Scores[(int)CameraAngle.Cinematic] = -20f;
+
+            Finish(current, held, probs, false);
+        }
+
+        void Finish(CameraAngle current, float held, float[] probs, bool dead)
+        {
+            int c = (int)current;
+            if (!dead)
+            {
+                // Hysteresis: a fresh shot is worth keeping; a stale one loses value.
+                if (held < Typical[c]) Add(current, 0.6f, null);
+                else Add(current, -0.45f * (held - Typical[c]), null);
+            }
+            for (int i = 0; i < probs.Length; i++) probs[i] = Scores[i];
+            Softmax(probs, 1.5f);
+        }
+
+        /// <summary>Top positive reasons behind an angle's score, e.g. "shooting with steady aim, enemy in front".</summary>
+        public string Why(CameraAngle a, int max)
+        {
+            var list = new List<Term>(terms[(int)a]);
+            list.RemoveAll(t => t.Value <= 0f);
+            list.Sort((x, y) => y.Value.CompareTo(x.Value));
+            var parts = new List<string>();
+            for (int i = 0; i < list.Count && parts.Count < max; i++)
+                if (!parts.Contains(list[i].Text)) parts.Add(list[i].Text);
+            return string.Join(", ", parts.ToArray());
         }
 
         public static void Softmax(float[] v, float temperature)
         {
-            float m = Mathf.Max(v[0], Mathf.Max(v[1], v[2]));
+            float m = v[0];
+            for (int i = 1; i < v.Length; i++) m = Mathf.Max(m, v[i]);
             float sum = 0f;
-            for (int i = 0; i < 3; i++) { v[i] = Mathf.Exp((v[i] - m) * temperature); sum += v[i]; }
-            for (int i = 0; i < 3; i++) v[i] /= sum;
+            for (int i = 0; i < v.Length; i++) { v[i] = Mathf.Exp((v[i] - m) * temperature); sum += v[i]; }
+            for (int i = 0; i < v.Length; i++) v[i] /= sum;
         }
     }
 
     /// <summary>
-    /// Rule-based expert director. Mirrors teacher() in train_director.py.
-    /// Used (1) to generate the synthetic training data, (2) as fallback when no
-    /// model is available, (3) as the baseline the AI panel compares against.
+    /// Naive one-rule-per-situation baseline the AI panel compares against
+    /// (kill -> cinematic, wave -> wide, no enemies -> orbit, else first person).
     /// </summary>
     public static class HeuristicDirector
     {
         public static void Predict(float[] f, float[] p)
         {
-            float low = f[1], enem = f[2], near = f[3], inrange = f[4], shots = f[5];
-            float angs = f[8], speed = f[9], tin = f[10];
-            float dead = f[14], killr = f[15], hitr = f[16], wave = f[17], reload = f[18], bt = f[19];
-
-            if (dead > 0.5f) { p[0] = 0f; p[1] = 0.25f; p[2] = 0.75f; return; }
-
-            p[0] = 1.2f; p[1] = 0.7f; p[2] = 0.4f;
-            if (killr > 0.5f) { p[2] += 3.0f; p[1] += 0.4f; }
-            if (wave > 0.5f) p[2] += 2.2f;
-            if (bt > 0.5f) { p[2] += 2.4f; p[1] += 0.3f; }
-            if (hitr > 0.5f) p[1] += 1.4f;
-            if (low > 0.5f) p[1] += 0.8f;
-            p[1] += 1.6f * inrange;
-            p[0] += 1.5f * shots * (1f - Mathf.Min(angs, 1f));
-            p[1] += 2.0f * Mathf.Max(0f, angs - 0.35f);
-            if (shots > 0.01f) p[0] += 0.8f * (1f - near);
-            if (enem < 0.01f && shots < 0.01f) p[2] += 1.8f;
-            if (reload > 0.5f) p[1] += 0.6f;
-            p[2] += 0.5f * speed * (enem < 0.01f ? 1f : 0f);
-
-            int cur = f[11] >= f[12] && f[11] >= f[13] ? 0 : (f[12] >= f[13] ? 1 : 2);
-            if (tin < 0.25f) p[cur] += 0.5f;
-            p[cur] -= 4.0f * Mathf.Max(0f, tin - 0.5f);
-
-            DirectorPolicy.Softmax(p, 1.6f);
+            int pick;
+            if (f[DirectorFeatures.Dead] > 0.5f || f[DirectorFeatures.KillRecent] > 0.5f || f[DirectorFeatures.BulletTime] > 0.5f) pick = (int)CameraAngle.Cinematic;
+            else if (f[DirectorFeatures.WaveRecent] > 0.5f) pick = (int)CameraAngle.Wide;
+            else if (f[DirectorFeatures.EnemiesAlive] < 0.01f) pick = (int)CameraAngle.Orbit;
+            else pick = (int)CameraAngle.FirstPerson;
+            for (int i = 0; i < p.Length; i++) p[i] = i == pick ? 0.7f : 0.1f;
         }
     }
 }

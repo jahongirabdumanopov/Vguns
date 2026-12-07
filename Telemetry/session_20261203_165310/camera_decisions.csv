@@ -1,0 +1,9 @@
+t,from_angle,from_shot,to_angle,to_shot,source,trigger,confidence,p_fpv,p_tpv,p_cine,held_s,reason
+20.136,FPV,FPV_Stabilized,TPV,TPV_OverShoulder,AI,-,0.641,0.018,0.641,0.341,20.116,Situation -> TPV (p=0.64): shot getting long | Over-shoulder
+22.362,TPV,TPV_OverShoulder,FPV,FPV_Stabilized,AI,-,0.586,0.586,0.306,0.108,2.225,Situation -> FPV (p=0.59) | Stabilized
+32.082,FPV,FPV_Stabilized,TPV,TPV_ThreatFocus,AI,-,0.42,0.277,0.42,0.303,9.72,Situation -> TPV (p=0.42): shot getting long | Threat focus
+35.851,TPV,TPV_ThreatFocus,FPV,FPV_Stabilized,AI,-,0.655,0.655,0.237,0.108,3.768,Situation -> FPV (p=0.66) | Stabilized
+45.524,FPV,FPV_Stabilized,TPV,TPV_ThreatFocus,AI,-,0.417,0.283,0.417,0.3,9.673,Situation -> TPV (p=0.42): shot getting long | Threat focus
+47.754,TPV,TPV_ThreatFocus,FPV,FPV_Stabilized,AI,-,0.61,0.61,0.291,0.099,2.23,Situation -> FPV (p=0.61) | Stabilized
+70.793,FPV,FPV_Stabilized,TPV,TPV_ThreatFocus,AI,-,0.647,0.021,0.647,0.332,23.039,Situation -> TPV (p=0.65): shot getting long | Threat focus
+73.016,TPV,TPV_ThreatFocus,FPV,FPV_Stabilized,AI,-,0.61,0.61,0.291,0.099,2.223,Situation -> FPV (p=0.61) | Stabilized

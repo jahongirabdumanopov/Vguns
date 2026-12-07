@@ -23,16 +23,17 @@ namespace VGuns.Broadcast
         GameObject panelGo;
         RectTransform panelRect;
         TextMeshProUGUI shotText, reasonText, metricsText, eventsText, footerText, modelText;
-        readonly RectTransform[] bars = new RectTransform[3];
-        readonly TextMeshProUGUI[] barValues = new TextMeshProUGUI[3];
-        readonly RectTransform[] ruleTicks = new RectTransform[3];
+        readonly RectTransform[] bars = new RectTransform[CameraTaxonomy.AngleCount];
+        readonly TextMeshProUGUI[] barValues = new TextMeshProUGUI[CameraTaxonomy.AngleCount];
+        readonly RectTransform[] ruleTicks = new RectTransform[CameraTaxonomy.AngleCount];
         Image liveDot;
 
         const float BarWidth = 190f;
         static readonly Color[] AngleColors =
         {
             new Color(0.30f, 0.75f, 1.00f),   // FPV
-            new Color(1.00f, 0.72f, 0.25f),   // TPV
+            new Color(1.00f, 0.72f, 0.25f),   // WIDE
+            new Color(0.35f, 0.90f, 0.55f),   // ORBIT
             new Color(0.85f, 0.40f, 1.00f),   // CINE
         };
 
@@ -118,11 +119,10 @@ namespace VGuns.Broadcast
             rr.SetAsLastSibling();
 
             shotText = MakeText(panelRect, 322, 42, 302, 56, 24, "");
-            string[] names = { "FPV", "TPV", "CINE" };
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < CameraTaxonomy.AngleCount; i++)
             {
-                float y = 104 + i * 32;
-                MakeText(panelRect, 322, y, 52, 24, 16, "<b>" + names[i] + "</b>");
+                float y = 102 + i * 23;
+                MakeText(panelRect, 322, y, 52, 24, 14, "<b>" + CameraTaxonomy.Code((CameraAngle)i) + "</b>");
                 MakeImage(panelRect, 374, y + 4, BarWidth, 16, new Color(1f, 1f, 1f, 0.08f));
                 bars[i] = MakeImage(panelRect, 374, y + 4, 1, 16, AngleColors[i]).rectTransform;
                 ruleTicks[i] = MakeImage(panelRect, 374, y + 1, 2, 22, new Color(1f, 1f, 1f, 0.8f)).rectTransform;
@@ -231,16 +231,14 @@ namespace VGuns.Broadcast
                             "\n<size=13><color=#8899aa>holding " + director.TimeInShot.ToString("0.0") + "s · AI wants " +
                             CameraTaxonomy.Code(director.AiChoice) + "</color></size>";
 
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < CameraTaxonomy.AngleCount; i++)
             {
                 float p = director.Probs[i];
                 bars[i].sizeDelta = new Vector2(Mathf.Max(1f, BarWidth * p), 16f);
                 ruleTicks[i].anchoredPosition = new Vector2(374f + BarWidth * director.RuleProbs[i] - 1f, ruleTicks[i].anchoredPosition.y);
                 barValues[i].text = (p * 100f).ToString("0") + "%";
             }
-            modelText.text = "<color=#8899aa>" + Trunc(director.Policy.Name, 40) +
-                             (director.Policy.Loaded ? " · val acc " + (director.Policy.ValAccuracy * 100f).ToString("0") + "%" : "") +
-                             " · white tick = rule baseline</color>";
+            modelText.text = "<color=#8899aa>" + Trunc(director.Policy.Name, 40) + " · white tick = naive baseline</color>";
 
             var d = director.LastDecision;
             reasonText.text = d == null
@@ -258,9 +256,9 @@ namespace VGuns.Broadcast
             sb.Append("Human agreement ").Append(m.HumanTicks > 0 ? (m.HumanAgreement * 100f).ToString("0") + "%" : "–").Append('\n');
             sb.Append("Viewer rating <color=#77dd99>+").Append(m.RatingsUp).Append("</color> <color=#ff7777>-").Append(m.RatingsDown).Append("</color>");
             if (m.RatingsUp + m.RatingsDown > 0) sb.Append(" (").Append((m.Approval * 100f).ToString("0")).Append("%)");
-            sb.Append("\nFPV ").Append(m.SharePct(CameraAngle.FirstPerson).ToString("0")).Append("% · TPV ")
-              .Append(m.SharePct(CameraAngle.ThirdPerson).ToString("0")).Append("% · CINE ")
-              .Append(m.SharePct(CameraAngle.Cinematic).ToString("0")).Append('%');
+            sb.Append('\n');
+            for (int i = 0; i < CameraTaxonomy.AngleCount; i++)
+                sb.Append(i > 0 ? " · " : "").Append(CameraTaxonomy.Code((CameraAngle)i)).Append(' ').Append(m.SharePct((CameraAngle)i).ToString("0")).Append('%');
             metricsText.text = sb.ToString();
 
             sb.Length = 0;

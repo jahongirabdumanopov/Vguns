@@ -8,7 +8,7 @@
   :root {
     --bg: #07090d; --panel: #0e131b; --panel2: #141b26; --line: #1f2a3a;
     --text: #e8eef6; --muted: #7d8ca1;
-    --fpv: #4cc0ff; --tpv: #ffb840; --cine: #d966ff;
+    --fpv: #4cc0ff; --wide: #ffb840; --orbit: #5be68c; --cine: #d966ff;
     --good: #4fe39a; --bad: #ff6b6b; --live: #ff3b3b;
   }
   * { box-sizing: border-box; }
@@ -32,7 +32,7 @@
   .live::before { content: "●"; margin-right: 6px; animation: blink 1s infinite; }
   @keyframes blink { 50% { opacity: .25; } }
   .chip { font-weight: 800; font-size: 13px; padding: 4px 10px; border-radius: 4px; color: #000; background: var(--fpv); transition: background .2s; }
-  .chip.TPV { background: var(--tpv); } .chip.CINE { background: var(--cine); }
+  .chip.WIDE { background: var(--wide); } .chip.ORBIT { background: var(--orbit); } .chip.CINE { background: var(--cine); }
   .chip.ovr { outline: 2px solid #fff; }
   .lower { position: absolute; left: 14px; right: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
   .lower .title { align-self: flex-start; background: rgba(5,8,12,.82); padding: 6px 12px; border-left: 4px solid var(--cine); font-weight: 700; font-size: 16px; }
@@ -51,7 +51,7 @@
     font: inherit; font-weight: 600; cursor: pointer; }
   button:hover { border-color: #3a4a62; }
   button.active { border-color: #fff; background: #223046; }
-  button[data-mode=fpv].active { border-color: var(--fpv); } button[data-mode=tpv].active { border-color: var(--tpv); }
+  button[data-mode=fpv].active { border-color: var(--fpv); } button[data-mode=wide].active { border-color: var(--wide); } button[data-mode=orbit].active { border-color: var(--orbit); }
   button[data-mode=cine].active { border-color: var(--cine); } button[data-mode=auto].active { border-color: var(--good); }
   button.good { color: var(--good); } button.bad { color: var(--bad); }
   .controls .sep { width: 1px; height: 28px; background: var(--line); margin: 0 4px; }
@@ -76,7 +76,7 @@
   ul.log li { padding: 5px 0; border-bottom: 1px solid #ffffff0a; font-size: 12.5px; }
   ul.log li .t { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 6px; }
   .tag { display: inline-block; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 3px; color: #000; margin-right: 4px; }
-  .tag.FPV { background: var(--fpv); } .tag.TPV { background: var(--tpv); } .tag.CINE { background: var(--cine); }
+  .tag.FPV { background: var(--fpv); } .tag.WIDE { background: var(--wide); } .tag.ORBIT { background: var(--orbit); } .tag.CINE { background: var(--cine); }
   canvas#timeline { width: 100%; height: 34px; display: block; border-radius: 4px; background: #ffffff08; }
   .legend { display: flex; gap: 12px; font-size: 11px; color: var(--muted); margin-top: 6px; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
@@ -118,21 +118,22 @@
     <div class="controls">
       <button data-mode="auto" class="active" title="0">AUTO (AI)</button>
       <button data-mode="fpv" title="1">First person</button>
-      <button data-mode="tpv" title="2">Third person</button>
-      <button data-mode="cine" title="3">Cinematic</button>
+      <button data-mode="wide" title="2">Wide</button>
+      <button data-mode="orbit" title="3">Orbit</button>
+      <button data-mode="cine" title="4">Cinematic</button>
       <span class="sep"></span>
       <button class="good" id="up" title="=">👍 Good cut</button>
       <button class="bad" id="down" title="-">👎 Bad cut</button>
       <span class="sep"></span>
       <button id="flip" title="Flip the image if it shows upside down">Flip</button>
       <button id="fs">Fullscreen</button>
-      <span class="hint">keys: 0 auto · 1 2 3 · = / − rate</span>
+      <span class="hint">keys: 0 auto · 1 2 3 4 · = / − rate</span>
     </div>
 
     <div class="card">
       <h3>Shot timeline · last 2 minutes</h3>
       <canvas id="timeline" width="1200" height="34"></canvas>
-      <div class="legend"><span><i style="background:var(--fpv)"></i>FPV</span><span><i style="background:var(--tpv)"></i>TPV</span><span><i style="background:var(--cine)"></i>CINE</span><span><i style="background:#fff"></i>cut</span><span><i style="background:var(--bad)"></i>event</span></div>
+      <div class="legend"><span><i style="background:var(--fpv)"></i>FPV</span><span><i style="background:var(--wide)"></i>WIDE</span><span><i style="background:var(--orbit)"></i>ORBIT</span><span><i style="background:var(--cine)"></i>CINE</span><span><i style="background:#fff"></i>cut</span><span><i style="background:var(--bad)"></i>event</span></div>
     </div>
 
     <div class="card">
@@ -146,7 +147,7 @@
       <h3>AI decision</h3>
       <div id="bars"></div>
       <div class="meta" id="aiwants">–</div>
-      <div class="meta">Bars = trained model · white tick = rule baseline</div>
+      <div class="meta">Bars = AI utility scores · white tick = naive baseline</div>
     </div>
 
     <div class="card">
@@ -159,7 +160,7 @@
         <div><small>Agreement w/ rules</small><strong id="m-rule">–</strong></div>
         <div><small>Agreement w/ human</small><strong id="m-human">–</strong></div>
         <div><small>Viewer approval</small><strong id="m-appr">–</strong></div>
-        <div><small>Screen time F/T/C</small><strong id="m-share" style="font-size:14px">–</strong></div>
+        <div><small>Screen time F/W/O/C</small><strong id="m-share" style="font-size:14px">–</strong></div>
       </div>
       <div class="meta" id="m-note">Use the override buttons to teach the AI: every tick you override is saved as a training label.</div>
     </div>
@@ -191,8 +192,8 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  const ANG = ["FPV", "TPV", "CINE"];
-  const COL = { FPV: "#4cc0ff", TPV: "#ffb840", CINE: "#d966ff" };
+  const ANG = ["FPV", "WIDE", "ORBIT", "CINE"];
+  const COL = { FPV: "#4cc0ff", WIDE: "#ffb840", ORBIT: "#5be68c", CINE: "#d966ff" };
   const img = $("stream");
   let lastShot = null, lastSession = null, live = false, failures = 0;
   const history = [];   // {t, angle}
@@ -221,7 +222,7 @@
   $("down").onclick = () => call("/api/rate?value=-1");
   document.addEventListener("keydown", (e) => {
     if (e.target.tagName === "INPUT") return;
-    const m = { "0": "auto", "1": "fpv", "2": "tpv", "3": "cine" }[e.key];
+    const m = { "0": "auto", "1": "fpv", "2": "wide", "3": "orbit", "4": "cine" }[e.key];
     if (m) call("/api/camera?mode=" + m);
     if (e.key === "=" || e.key === "+") call("/api/rate?value=1");
     if (e.key === "-") call("/api/rate?value=-1");
@@ -259,7 +260,7 @@
 
     if (s.session !== lastSession) { lastSession = s.session; history.length = 0; cuts.length = 0; evMarks.length = 0; seenEvents.clear(); loadSessions(); }
     $("sess").textContent = "session " + s.session;
-    $("model").textContent = s.model.loaded ? `${s.model.name} · val ${pct(s.model.valAccuracy)}` : "rule baseline";
+    $("model").textContent = s.model.name;
     $("viewers").textContent = `${s.stream.viewers} viewer${s.stream.viewers === 1 ? "" : "s"} · ${Math.round(s.stream.fps)} fps`;
 
     // overlay

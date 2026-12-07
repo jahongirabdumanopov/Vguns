@@ -24,6 +24,12 @@ namespace VGuns.Broadcast
         public string LocalUrl { get; private set; }
         public readonly List<GameEvent> RecentEvents = new List<GameEvent>();
 
+        /// <summary>True when the VR AI Director desktop app launched the game (it sets VRAIDETECTOR_PIPE).</summary>
+        public static bool LaunchedByDirectorApp
+        {
+            get { return !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("VRAIDETECTOR_PIPE")); }
+        }
+
 #if UNITY_EDITOR || UNITY_STANDALONE
         static bool browserOpened;
 #endif
@@ -92,8 +98,11 @@ namespace VGuns.Broadcast
             var player = FindObjectOfType<XRTarget>();
             if (player == null) return;
 
-            // Only gameplay scenes (the menu scene also contains the XR rig).
-            bool gameplay = scene.buildIndex > 0 || FindObjectOfType<EnemyAi>() != null || FindObjectOfType<wave>() != null;
+            // Only gameplay scenes (the menu scene also contains the XR rig) - except when the
+            // VR AI Director app launched us: then the menu gets the program camera too, so the
+            // app has a picture and camera control from the moment the game opens.
+            bool gameplay = scene.buildIndex > 0 || FindObjectOfType<EnemyAi>() != null || FindObjectOfType<wave>() != null
+                            || LaunchedByDirectorApp;
             if (!gameplay) return;
 
             RecentEvents.Clear();
@@ -103,7 +112,7 @@ namespace VGuns.Broadcast
             Session.Begin(player, scene.name, Server);
 
 #if UNITY_EDITOR || UNITY_STANDALONE
-            if (BroadcastConfig.OpenBrowserOnGameStart && !browserOpened && Server.Running)
+            if (BroadcastConfig.OpenBrowserOnGameStart && !browserOpened && Server.Running && !LaunchedByDirectorApp)
             {
                 browserOpened = true;
                 Application.OpenURL(LocalUrl);

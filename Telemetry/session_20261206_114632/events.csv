@@ -1,0 +1,19 @@
+t,frame,type,actor,target,value,x,y,z,camera_angle,camera_shot,detail
+0.078,0,SessionStart,system,Endless Level,10,9.59,-6.17,-6.24,FPV,FPV_Stabilized,telemetry=/Users/abdumanopovjahongir/Desktop/Capstone/VGuns-Unity-VR/Telemetry/session_20261206_114632
+10.447,704,CameraCut,AI,WIDE_Overview,0.619,9.59,-6.55,-6.24,WIDE,WIDE_Overview,FPV->WIDE
+17.103,2356,CameraCut,AI,FPV_Stabilized,0.6,13.973,-1.991,-1.411,FPV,FPV_Stabilized,WIDE->FPV
+32.31,3348,ViewerOverride,viewer,,0,9.59,-6.55,-6.24,FPV,FPV_Stabilized,FPV
+32.311,3348,ViewerOverride,viewer,,1,9.59,-6.55,-6.24,FPV,FPV_Stabilized,WIDE
+32.311,3348,ViewerOverride,viewer,,2,9.59,-6.55,-6.24,FPV,FPV_Stabilized,ORBIT
+32.311,3348,ViewerOverride,viewer,,2,9.59,-6.55,-6.24,FPV,FPV_Stabilized,ORBIT
+32.311,3348,ViewerOverride,viewer,,2,9.59,-6.55,-6.24,FPV,FPV_Stabilized,ORBIT
+32.311,3348,ViewerOverride,viewer,,2,9.59,-6.55,-6.24,FPV,FPV_Stabilized,ORBIT
+32.311,3348,ViewerOverride,viewer,,2,9.59,-6.55,-6.24,FPV,FPV_Stabilized,ORBIT
+32.311,3348,ViewerOverride,viewer,,2,9.59,-6.55,-6.24,FPV,FPV_Stabilized,ORBIT
+32.311,3348,ViewerOverride,viewer,,2,9.59,-6.55,-6.24,FPV,FPV_Stabilized,ORBIT
+32.311,3348,ViewerOverride,viewer,,2,9.59,-6.55,-6.24,FPV,FPV_Stabilized,ORBIT
+32.311,3348,ViewerOverride,viewer,,3,9.59,-6.55,-6.24,FPV,FPV_Stabilized,CINE
+32.312,3348,ViewerOverride,viewer,,3,9.59,-6.55,-6.24,FPV,FPV_Stabilized,CINE
+32.312,3348,ViewerOverride,viewer,,3,9.59,-6.55,-6.24,FPV,FPV_Stabilized,CINE
+32.313,3348,CameraCut,Viewer,CINE_Action,0.001,9.59,-6.55,-6.24,CINE,CINE_Action,FPV->CINE
+33.809,3708,SessionEnd,system,Endless Level,0,0,0,0,CINE,CINE_Action,application quit

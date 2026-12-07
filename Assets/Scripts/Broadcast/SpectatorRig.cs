@@ -27,6 +27,9 @@ namespace VGuns.Broadcast
         /// <summary>Render even with no stream viewers (e.g. the in-headset panel preview is visible).</summary>
         public bool ForceRender;
 
+        /// <summary>Scales camera smoothing: 1 = default, &lt;1 snappier, &gt;1 floatier (set by the VR AI Director app styles).</summary>
+        public float SmoothingScale = 1f;
+
         GameStateTracker state;
         BroadcastServer server;
         int spectatorOnlyLayer, hudLayer;
@@ -41,6 +44,17 @@ namespace VGuns.Broadcast
         Quaternion deathStartRot;
         Vector3 velocity;
         bool snapNext;
+        float shotYaw;           // base direction of the current shot, locked at the cut (no swinging with head turns)
+        float yawOffset;         // offset found by the clear-view search
+        float sideSign = 1f;     // cinematic: which side of the action line
+        Vector3 cineTarget;      // cinematic: what the player is looking at (the enemy that died)
+        float floorY;
+        float blockedTime;
+
+        /// <summary>How long the spectator camera has not been able to see the player.</summary>
+        public float BlockedSeconds { get { return blockedTime; } }
+
+        static readonly float[] SearchOffsets = { 0f, 30f, -30f, 60f, -60f, 95f, -95f, 135f, -135f, 180f };
 
         // Capture
         float nextRender;
@@ -81,7 +95,7 @@ namespace VGuns.Broadcast
             Cam.enabled = false;                         // rendered manually at stream fps
             Cam.stereoTargetEye = StereoTargetEyeMask.None;
             Cam.targetTexture = Target;
-            Cam.nearClipPlane = 0.05f;
+            Cam.nearClipPlane = 0.1f;
             Cam.farClipPlane = 300f;
             Cam.depth = -50;
             if (state.HeadCamera != null)
@@ -153,6 +167,8 @@ namespace VGuns.Broadcast
             ShotStartTime = GameEventBus.Now;
             snapNext = true;
             velocity = Vector3.zero;
+            blockedTime = 0f;
+            yawOffset = 0f;
             var spec = CameraTaxonomy.Get(shot);
             if (Cam != null)
             {
@@ -160,16 +176,138 @@ namespace VGuns.Broadcast
                 deathStartPos = Cam.transform.position;
                 deathStartRot = Cam.transform.rotation;
             }
-            if (state != null && state.Head != null)
+            if (state == null || state.Head == null) return;
+
+            Vector3 head = state.Head.position;
+            UpdateFloor(head);
+            Vector3 fwd = state.FlatForward;
+            shotYaw = Yaw(fwd);
+            Vector3 toCam = Cam != null ? Cam.transform.position - head : -fwd;
+            orbitAngle = Yaw(toCam);
+
+            switch (shot)
             {
-                Vector3 toCam = Cam != null ? Cam.transform.position - state.Head.position : -state.FlatForward;
-                orbitAngle = Mathf.Atan2(toCam.x, toCam.z) * Mathf.Rad2Deg;
-                if (shot == ShotKind.CINE_DeathCam)
+                case ShotKind.WIDE_Overview:
                 {
-                    deathStartPos = state.Head.position;
-                    deathStartRot = state.Head.rotation;
+                    Vector3 c = ActionCenter(head);
+                    Vector3 d = c - head; d.y = 0f;
+                    shotYaw = Yaw(d.sqrMagnitude > 1f ? d : fwd);
+                    yawOffset = FindClearOffset(c, head, shotYaw, WideDistance(head, c), true);
+                    break;
+                }
+                case ShotKind.ORBIT_Player:
+                {
+                    // start behind the player's shoulder and swing round
+                    orbitAngle = Yaw(-fwd) + 35f;
+                    break;
+                }
+                case ShotKind.CINE_Action:
+                {
+                    if (state.IsDead)
+                    {
+                        deathStartPos = head;
+                        deathStartRot = state.Head.rotation;
+                        break;
+                    }
+                    bool recentKill = GameEventBus.Now - state.LastKillTime < 3f;
+                    if (recentKill) cineTarget = state.LastKillPosition + Vector3.up * 0.9f;
+                    else if (state.NearestEnemy != null) cineTarget = state.NearestEnemy.transform.position + Vector3.up * 0.9f;
+                    else cineTarget = head + fwd * 6f;
+                    Vector3 d = cineTarget - head; d.y = 0f;
+                    shotYaw = Yaw(d.sqrMagnitude > 0.25f ? d : fwd);
+                    // pick the side of the action line the camera can see from
+                    sideSign = 1f;
+                    Vector3 a = CinePosition(head, 1f, 0f), b = CinePosition(head, -1f, 0f);
+                    bool okA = GoodSpot(a, head), okB = GoodSpot(b, head);
+                    if (!okA && okB) sideSign = -1f;
+                    else if (okA == okB && Vector3.Distance(deathStartPos, b) > Vector3.Distance(deathStartPos, a)) sideSign = -1f;  // the bigger visual change reads as a deliberate cut
+                    break;
                 }
             }
+        }
+
+        static float Yaw(Vector3 v) { return Mathf.Atan2(v.x, v.z) * Mathf.Rad2Deg; }
+        static Vector3 Dir(float yaw) { return Quaternion.Euler(0f, yaw, 0f) * Vector3.forward; }
+
+        void UpdateFloor(Vector3 head)
+        {
+            RaycastHit hit;
+            if (Physics.Raycast(head, Vector3.down, out hit, 4f, envMask, QueryTriggerInteraction.Ignore))
+                floorY = hit.point.y;
+            else
+                floorY = head.y - 1.7f;
+        }
+
+        /// <summary>Player plus the enemies close enough to matter (player weighted double).</summary>
+        Vector3 ActionCenter(Vector3 head)
+        {
+            Vector3 c = head * 2f; float n = 2f;
+            foreach (var e in state.Enemies)
+            {
+                if (e == null) continue;
+                Vector3 ep = e.transform.position;
+                if ((ep - head).sqrMagnitude > 15f * 15f) continue;
+                c += ep; n += 1f;
+            }
+            c /= n;
+            c.y = Mathf.Max(c.y, floorY + 1f);
+            return c;
+        }
+
+        float WideDistance(Vector3 head, Vector3 c)
+        {
+            float spread = Vector3.Distance(c, head);
+            foreach (var e in state.Enemies)
+            {
+                if (e == null) continue;
+                float d = Vector3.Distance(c, e.transform.position);
+                if (d < 15f) spread = Mathf.Max(spread, d);
+            }
+            return Mathf.Clamp(spread * 1.3f + 4.5f, 6f, 13f);
+        }
+
+        Vector3 CinePosition(Vector3 head, float side, float progress)
+        {
+            Vector3 axis = Dir(shotYaw);
+            Vector3 right = Vector3.Cross(Vector3.up, axis);
+            float back = Mathf.Lerp(2.3f, 1.7f, progress);       // slow push-in
+            float sideAmt = Mathf.Lerp(1.5f, 1.1f, progress);
+            return head - axis * back + right * (sideAmt * side) - Vector3.up * 0.2f;
+        }
+
+        /// <summary>Camera spot is outside geometry, above the player's floor and can see the subject.</summary>
+        bool GoodSpot(Vector3 pos, Vector3 subject)
+        {
+            if (pos.y < floorY + 0.4f) return false;
+            if (Physics.CheckSphere(pos, 0.2f, envMask, QueryTriggerInteraction.Ignore)) return false;
+            return CanSee(pos, subject);
+        }
+
+        bool CanSee(Vector3 from, Vector3 subject)
+        {
+            Vector3 d = subject - from;
+            float len = d.magnitude;
+            if (len < 0.05f) return true;
+            RaycastHit hit;
+            if (!Physics.Raycast(from, d / len, out hit, len, envMask, QueryTriggerInteraction.Ignore)) return true;
+            return hit.distance > len - 0.5f;   // hit right at the subject (its own collider) is fine
+        }
+
+        /// <summary>Search around the preferred direction for a spot with a clear view of the subject.</summary>
+        float FindClearOffset(Vector3 pivot, Vector3 subject, float yaw, float dist, bool high)
+        {
+            foreach (float off in SearchOffsets)
+            {
+                Vector3 want = WidePosition(pivot, yaw + off, dist, high);
+                Vector3 pos = Resolve(pivot + Vector3.up * 0.5f, want);
+                if (Vector3.Distance(pos, want) < 0.25f * dist && GoodSpot(pos, subject)) return off;
+            }
+            return 0f;
+        }
+
+        Vector3 WidePosition(Vector3 pivot, float yaw, float dist, bool high)
+        {
+            return pivot - Dir(yaw) * (dist * 0.75f) + Vector3.up * (high ? dist * 0.6f : 0.5f);
         }
 
         void LateUpdate()
@@ -186,7 +324,9 @@ namespace VGuns.Broadcast
             if (now < nextRender) return;
             nextRender = now + 1f / Mathf.Max(1, BroadcastConfig.StreamFps);
 
+            FaceLabelsToCamera();
             Cam.Render();
+            RestoreLabels();
             if (viewers) Capture();
         }
 
@@ -216,138 +356,133 @@ namespace VGuns.Broadcast
         {
             Transform cam = Cam.transform;
             Vector3 head = state.IsDead ? state.DeathPosition : state.Head.position;
-            Vector3 fwd = state.FlatForward;
-            Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
+            UpdateFloor(head);
             Vector3 desiredPos;
             Quaternion desiredRot;
             float posSmooth = 0.15f;
             float rotSharpness = 10f;
+            float t = GameEventBus.Now - ShotStartTime;
+            Vector3 subject = head - Vector3.up * 0.3f;   // chest height: what the camera must see
 
             switch (Shot)
             {
                 case ShotKind.FPV_Stabilized:
                 {
                     desiredPos = state.Head.position;
-                    Vector3 look = state.Head.forward;
-                    desiredRot = Quaternion.LookRotation(look, Vector3.up);   // removes head roll
+                    desiredRot = Quaternion.LookRotation(state.Head.forward, Vector3.up);   // removes head roll
                     posSmooth = 0.02f;
                     rotSharpness = 12f;
                     break;
                 }
-                case ShotKind.TPV_OverShoulder:
+                case ShotKind.WIDE_Overview:
                 {
-                    Vector3 pivot = head + Vector3.up * 0.15f;
-                    Vector3 want = pivot - fwd * 2.4f + Vector3.up * 0.45f + right * 0.45f;
-                    desiredPos = Resolve(pivot, want);
-                    Vector3 lookAt = head + fwd * 4f - Vector3.up * 0.2f;
-                    desiredRot = Quaternion.LookRotation(lookAt - desiredPos, Vector3.up);
+                    Vector3 c = ActionCenter(head);
+                    // drift the shot direction towards the action, slowly (max 8 deg/s)
+                    Vector3 d = c - head; d.y = 0f;
+                    if (d.sqrMagnitude > 4f) shotYaw = Mathf.MoveTowardsAngle(shotYaw, Yaw(d), 8f * dt);
+                    float dist = WideDistance(head, c) * (1f - Mathf.Min(0.15f, t * 0.02f));   // slow push-in
+                    Vector3 want = WidePosition(c, shotYaw + yawOffset, dist, true);
+                    desiredPos = Resolve(c + Vector3.up * 0.5f, want);
+                    desiredRot = Quaternion.LookRotation(Vector3.Lerp(c, head, 0.35f) - desiredPos, Vector3.up);
+                    posSmooth = 0.45f;
+                    rotSharpness = 4f;
                     break;
                 }
-                case ShotKind.TPV_ThreatFocus:
+                case ShotKind.ORBIT_Player:
                 {
-                    Vector3 pivot = head + Vector3.up * 0.15f;
-                    Vector3 dir = fwd;
-                    Vector3 enemy = head + fwd * 6f;
-                    if (state.NearestEnemy != null)
-                    {
-                        enemy = state.NearestEnemy.transform.position + Vector3.up * 0.8f;
-                        Vector3 d = enemy - head; d.y = 0f;
-                        if (d.sqrMagnitude > 0.01f) dir = d.normalized;
-                    }
-                    Vector3 side = Vector3.Cross(Vector3.up, dir).normalized;
-                    Vector3 want = pivot - dir * 2.6f + Vector3.up * 0.7f + side * 0.7f;
+                    orbitAngle += 12f * dt;
+                    Vector3 pivot = head - Vector3.up * 0.35f;
+                    Vector3 want = pivot + Dir(orbitAngle) * 3.3f + Vector3.up * 0.9f;
                     desiredPos = Resolve(pivot, want);
-                    Vector3 lookAt = Vector3.Lerp(head, enemy, 0.45f);
-                    desiredRot = Quaternion.LookRotation(lookAt - desiredPos, Vector3.up);
-                    rotSharpness = 6f;
-                    break;
-                }
-                case ShotKind.CINE_Orbit:
-                {
-                    orbitAngle += 14f * dt;
-                    Vector3 off = Quaternion.Euler(0f, orbitAngle, 0f) * Vector3.forward * 3.6f;
-                    Vector3 pivot = head - Vector3.up * 0.2f;
-                    desiredPos = Resolve(pivot, pivot + off + Vector3.up * 1.1f);
                     desiredRot = Quaternion.LookRotation(pivot - desiredPos, Vector3.up);
                     posSmooth = 0.3f;
                     rotSharpness = 5f;
                     break;
                 }
-                case ShotKind.CINE_WideEstablishing:
+                default: // CINE_Action
                 {
-                    Vector3 c = head; int n = 1; float spread = 0f;
-                    foreach (var e in state.Enemies)
+                    if (state.IsDead)
                     {
-                        if (e == null) continue;
-                        Vector3 ep = e.transform.position;
-                        if ((ep - head).sqrMagnitude > 25f * 25f) continue;
-                        c += ep; n++;
+                        // crane up and away from where the player fell
+                        float k = Mathf.Clamp01(t / 3.5f);
+                        float e = k * k * (3f - 2f * k);
+                        Vector3 ground = new Vector3(head.x, floorY, head.z);
+                        orbitAngle += 10f * dt;
+                        Vector3 end = Resolve(ground + Vector3.up * 0.8f, ground + Dir(orbitAngle) * 3f + Vector3.up * 4.5f);
+                        desiredPos = Vector3.Lerp(deathStartPos, end, e);
+                        Quaternion endRot = Quaternion.LookRotation(ground + Vector3.up * 0.3f - end, Vector3.up);
+                        desiredRot = Quaternion.Slerp(deathStartRot, endRot, e);
+                        snapNext = true;      // fully scripted move
+                        subject = ground + Vector3.up * 0.3f;
+                        break;
                     }
-                    c /= n;
-                    foreach (var e in state.Enemies)
-                        if (e != null) spread = Mathf.Max(spread, Vector3.Distance(c, e.transform.position));
-                    spread = Mathf.Max(spread, Vector3.Distance(c, head));
-                    float t = GameEventBus.Now - ShotStartTime;
-                    float dist = Mathf.Max(5f, spread * 1.5f) * (1f - Mathf.Min(0.25f, t * 0.03f));   // slow push-in
-                    Vector3 want = c - fwd * dist * 0.75f + Vector3.up * dist * 0.65f;
-                    desiredPos = Resolve(c + Vector3.up * 1f, want);
-                    desiredRot = Quaternion.LookRotation(c - desiredPos, Vector3.up);
-                    posSmooth = 0.4f;
-                    rotSharpness = 4f;
-                    break;
-                }
-                case ShotKind.CINE_KillCam:
-                {
-                    Vector3 victim = state.LastKillPosition + Vector3.up * 0.9f;
-                    Vector3 d = victim - head; d.y = 0f;
-                    float len = Mathf.Max(1f, d.magnitude);
-                    Vector3 dir = d.sqrMagnitude > 0.01f ? d.normalized : fwd;
-                    Vector3 side = Vector3.Cross(Vector3.up, dir).normalized;
-                    Vector3 mid = Vector3.Lerp(head, victim, 0.55f);
-                    float t = GameEventBus.Now - ShotStartTime;
-                    float sideDist = Mathf.Max(2.2f, len * 0.6f) * (1f - Mathf.Min(0.3f, t * 0.12f));  // dolly in
-                    Vector3 want = mid + side * sideDist - Vector3.up * 0.5f;
-                    desiredPos = Resolve(mid, want);
-                    desiredRot = Quaternion.LookRotation(Vector3.Lerp(head, victim, 0.6f) - desiredPos, Vector3.up);
-                    posSmooth = 0.25f;
-                    rotSharpness = 6f;
-                    break;
-                }
-                case ShotKind.CINE_DeathCam:
-                {
-                    float t = Mathf.Clamp01((GameEventBus.Now - ShotStartTime) / 3.5f);
-                    float e = t * t * (3f - 2f * t);
-                    Vector3 ground = head - Vector3.up * 1.3f;
-                    orbitAngle += 10f * dt;
-                    Vector3 orbit = Quaternion.Euler(0f, orbitAngle, 0f) * Vector3.forward * 2.8f;
-                    Vector3 end = Resolve(ground + Vector3.up * 0.5f, ground + orbit + Vector3.up * 4.2f);
-                    desiredPos = Vector3.Lerp(deathStartPos, end, e);
-                    Quaternion endRot = Quaternion.LookRotation(ground - end, Vector3.up);
-                    desiredRot = Quaternion.Slerp(deathStartRot, endRot, e);
-                    snapNext = true;      // fully scripted move
-                    break;
-                }
-                default: // CINE_LowHero
-                {
-                    Vector3 floorish = new Vector3(head.x, head.y - 1.35f, head.z);
-                    Vector3 want = floorish + fwd * 2.3f + right * 0.7f + Vector3.up * 0.25f;
-                    desiredPos = Resolve(head - Vector3.up * 0.5f, want);
-                    desiredRot = Quaternion.LookRotation(head - desiredPos, Vector3.up);
+                    float p = Mathf.Clamp01(t / 3f);
+                    p = p * p * (3f - 2f * p);
+                    desiredPos = Resolve(head, CinePosition(head, sideSign, p));
+                    // player's shoulder in the foreground, the enemy that died in the middle of frame
+                    Vector3 look = Vector3.Lerp(head, cineTarget, 0.6f);
+                    if (Vector3.Distance(head, cineTarget) > 12f) look = head + (cineTarget - head).normalized * 7f;
+                    desiredRot = Quaternion.LookRotation(look - desiredPos, Vector3.up);
                     posSmooth = 0.2f;
-                    rotSharpness = 7f;
+                    rotSharpness = 6f;
                     break;
                 }
             }
 
+            // Never below the player's floor (this is what showed the underside of the level).
+            if (Shot != ShotKind.FPV_Stabilized) desiredPos.y = Mathf.Max(desiredPos.y, floorY + 0.45f);
+
+            float scale = Mathf.Max(0f, SmoothingScale);
+            posSmooth = Mathf.Max(0.001f, posSmooth * scale);
+            rotSharpness = rotSharpness / Mathf.Max(0.05f, scale);
+
             if (snapNext)
             {
                 cam.SetPositionAndRotation(desiredPos, desiredRot);
-                snapNext = Shot == ShotKind.CINE_DeathCam;
+                snapNext = Shot == ShotKind.CINE_Action && state.IsDead;
                 velocity = Vector3.zero;
-                return;
             }
-            cam.position = Vector3.SmoothDamp(cam.position, desiredPos, ref velocity, posSmooth, Mathf.Infinity, Mathf.Max(dt, 1e-4f));
-            cam.rotation = Quaternion.Slerp(cam.rotation, desiredRot, 1f - Mathf.Exp(-rotSharpness * dt));
+            else
+            {
+                cam.position = Vector3.SmoothDamp(cam.position, desiredPos, ref velocity, posSmooth, Mathf.Infinity, Mathf.Max(dt, 1e-4f));
+                cam.rotation = Quaternion.Slerp(cam.rotation, desiredRot, 1f - Mathf.Exp(-rotSharpness * dt));
+            }
+
+            // Visibility watchdog: the director leaves a shot that cannot see the player.
+            if (Shot == ShotKind.FPV_Stabilized || CanSee(cam.position, subject)) blockedTime = 0f;
+            else blockedTime += dt;
+
+            // Wide: if the view got blocked, look for another clear direction (once a second at most).
+            if (Shot == ShotKind.WIDE_Overview && blockedTime > 0.3f && Mathf.Repeat(t, 1f) < dt)
+            {
+                Vector3 c = ActionCenter(head);
+                yawOffset = FindClearOffset(c, head, shotYaw, WideDistance(head, c), true);
+            }
+        }
+
+        /// <summary>Enemy health labels face the player; turn them to the spectator camera so they are not mirrored.</summary>
+        readonly List<Transform> labelT = new List<Transform>();
+        readonly List<Quaternion> labelR = new List<Quaternion>();
+
+        void FaceLabelsToCamera()
+        {
+            labelT.Clear(); labelR.Clear();
+            if (Angle == CameraAngle.FirstPerson) return;
+            Vector3 cp = Cam.transform.position;
+            foreach (var e in state.Enemies)
+            {
+                if (e == null || e.TextMeshPro == null) continue;
+                Transform lt = e.TextMeshPro.transform;
+                labelT.Add(lt); labelR.Add(lt.rotation);
+                Vector3 d = lt.position - cp;
+                if (d.sqrMagnitude > 1e-4f) lt.rotation = Quaternion.LookRotation(d, Vector3.up);
+            }
+        }
+
+        void RestoreLabels()
+        {
+            for (int i = 0; i < labelT.Count; i++) if (labelT[i] != null) labelT[i].rotation = labelR[i];
+            labelT.Clear(); labelR.Clear();
         }
 
         /// <summary>Pull the camera in front of walls between the subject and the desired spot.</summary>

@@ -1,0 +1,11 @@
+t,frame,type,actor,target,value,x,y,z,camera_angle,camera_shot,detail
+0.073,0,SessionStart,system,Endless Level,10,9.59,-6.17,-6.24,FPV,FPV_Stabilized,telemetry=/Users/abdumanopovjahongir/Desktop/Capstone/VGuns-Unity-VR/Telemetry/session_20261203_165310
+20.139,4,CameraCut,AI,TPV_OverShoulder,0.641,9.59,-6.193,-6.24,TPV,TPV_OverShoulder,FPV->TPV
+22.362,515,CameraCut,AI,FPV_Stabilized,0.586,9.789,-6.201,-7.302,FPV,FPV_Stabilized,TPV->FPV
+32.082,2915,CameraCut,AI,TPV_ThreatFocus,0.42,9.59,-6.55,-6.24,TPV,TPV_ThreatFocus,FPV->TPV
+35.851,2939,CameraCut,AI,FPV_Stabilized,0.655,10.099,-6.093,-7.306,FPV,FPV_Stabilized,TPV->FPV
+45.524,5183,CameraCut,AI,TPV_ThreatFocus,0.417,9.59,-6.55,-6.24,TPV,TPV_ThreatFocus,FPV->TPV
+47.754,5732,CameraCut,AI,FPV_Stabilized,0.61,10.004,-6.103,-7.305,FPV,FPV_Stabilized,TPV->FPV
+70.793,7919,CameraCut,AI,TPV_ThreatFocus,0.647,9.59,-6.55,-6.24,TPV,TPV_ThreatFocus,FPV->TPV
+73.016,8468,CameraCut,AI,FPV_Stabilized,0.61,10.056,-6.098,-7.306,FPV,FPV_Stabilized,TPV->FPV
+80.606,10301,SessionEnd,system,Endless Level,0,0,0,0,FPV,FPV_Stabilized,application quit

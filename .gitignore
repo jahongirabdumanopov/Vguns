@@ -46,3 +46,6 @@ sysinfo.txt
 
 # Crashlytics generated file
 crashlytics-build.properties
+
+# Windows build output (too large for GitHub; shipped in the submission package)
+/VGun-Windows/

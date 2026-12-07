@@ -38,7 +38,7 @@ RenderSettings:
   m_ReflectionIntensity: 1
   m_CustomReflection: {fileID: 0}
   m_Sun: {fileID: 705507994}
-  m_IndirectSpecularColor: {r: 0.08208792, g: 0.036347788, b: 0.1332748, a: 1}
+  m_IndirectSpecularColor: {r: 0.08276068, g: 0.036200296, b: 0.13373403, a: 1}
   m_UseRadianceAmbientProbe: 0
 --- !u!157 &3
 LightmapSettings:
@@ -26206,7 +26206,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1989530945}
   m_LocalRotation: {x: -0.090037934, y: 0.56169164, z: -0.82208234, w: -0.024006784}
-  m_LocalPosition: {x: 0, y: 2.95, z: 2.05}
+  m_LocalPosition: {x: 0, y: 2.94, z: 2.05}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_Children: []
   m_Father: {fileID: 999832682}

@@ -4,7 +4,7 @@ All of this starts by itself. You don't add anything to a scene: `BroadcastHub` 
 (`[RuntimeInitializeOnLoadMethod]`) and starts a session whenever the gameplay level loads.
 
 ```
-Game scripts ──GameEventBus.Raise()──► GameStateTracker ──features──► DirectorAI (trained MLP + shot grammar)
+Game scripts ──GameEventBus.Raise()──► GameStateTracker ──features──► DirectorAI (utility scoring + shot grammar)
      │                                        │                               │
      │                                        ▼                               ▼
      └────────────────────────────► TelemetryRecorder (CSV)        SpectatorRig (broadcast camera)
@@ -39,42 +39,26 @@ The easiest way on any platform: the web viewer has a **Telemetry sessions** pan
 
 ## 2. Camera taxonomy
 
-There are 3 angles (FPV, TPV, Cinematic) and 8 shots. See `Docs/CameraTaxonomy.md`.
+There are 4 angles (First person, Wide, Orbit, Cinematic), one shot each. See `Docs/CameraTaxonomy.md`.
 
 ## 3. Director AI
 
-- **Features (20):** health, low health, enemies alive, nearest enemy distance, enemies in attack range,
+- **Features (21):** health, low health, enemies alive, nearest enemy distance, enemies in attack range,
   shots / hits taken / kills in a recent window, head angular speed, player speed, time in the current shot,
   the current angle, plus event flags: dead, kill in the last 1.5 s, hit in the last 1 s, wave start in the last 3 s,
   reloading, bullet time.
-- **Model:** MLP with 20 inputs, 24 tanh units and a 3-way softmax over FPV/TPV/CINE
-  (`Assets/Resources/DirectorAI/director_policy.json`). Inference runs in C#; there's no ML package dependency.
-- **Shot grammar:** minimum/maximum hold, hysteresis, event fast-cut, and no FPV after death.
-- **Event reactions** (from the shipped model): death → CINE death cam (or TPV), enemy killed → CINE kill cam,
-  taking hits with enemies close → TPV threat focus, wave start → CINE wide, steady aiming in combat → FPV.
-- **Explanations:** every cut stores a reason such as `EnemyKilled -> CINE (p=0.73): enemy just killed | Kill cam`.
+- **Brain:** utility scoring (`DirectorPolicy.cs`). Each angle gets a score from named, weighted considerations
+  (shooting with steady aim → FPV, several enemies / under fire / fast head motion / new wave → Wide,
+  downtime / reloading / low health → Orbit, enemy killed / bullet time / death → Cinematic) plus hysteresis and shot fatigue.
+  It is deterministic: the same situation always gives the same angle. The bars show a softmax of the scores.
+- **Shot grammar:** minimum hold, a challenger must win for 0.6 s before a cut, event cuts, cinematic cooldown,
+  blocked-view watchdog, death handling (see the taxonomy doc).
+- **Explanations:** every cut stores the considerations that won, e.g.
+  `EnemyKilled -> CINE (p=0.97): enemy killed | Action` or `Situation -> WIDE (p=0.71): 4 enemies around, player under fire | Overview`.
+- **Baseline:** the white tick is a naive one-rule-per-situation director, for comparison.
 
-### Training
-
-```bash
-cd Tools/DirectorTraining
-pip install numpy
-python train_director.py                        # synthetic expert data only (what's shipped)
-python train_director.py --sessions ../../Telemetry   # + your real sessions
-python analyze_sessions.py                      # summary table for the report
-```
-
-The shipped model was trained on 24,000 situations labelled by a rule-based expert director
-(`teacher()` in the script, mirrored in `HeuristicDirector.cs`). It scores 98% validation accuracy at
-imitating that expert. Treat it as a starting point. It improves with real data:
-
-1. Play while someone watches the web page and uses **First person / Third person / Cinematic** whenever they'd pick a different angle.
-   Every 0.2 s tick during an override becomes a human label (weighted ×4).
-2. Viewers click 👍/👎. Ticks in the 3 s before a 👍 reinforce the AI's choice (×2), and ticks before a 👎 are dropped.
-3. Run `train_director.py --sessions ../../Telemetry`, which overwrites `director_policy.json`.
-   To try a model without rebuilding, copy it as `director_policy.json` into the Telemetry root folder; that copy is loaded first.
-
-The C# inference was checked against numpy on 300 random situations. Probabilities matched within 2e-7.
+The earlier MLP (`Assets/Resources/DirectorAI/director_policy.json`, `Tools/DirectorTraining`) was trained to imitate a
+3-angle rule set on synthetic data and is no longer used by the game.
 
 ## 4. Live stream website
 
@@ -82,7 +66,7 @@ When the level starts, the game opens **http://localhost:8080** in your browser 
 
 - Live video of the AI-directed spectator camera (MJPEG, 1280×720 at 30 fps on PC, 960×540 at 20 fps on Quest).
 - LIVE badge, current angle (AI / MANUAL), a lower-third with the shot name and the AI's reason, and a flash on every cut.
-- Buttons: **AUTO**, **First person**, **Third person**, **Cinematic**, **👍 Good cut**, **👎 Bad cut**, **Flip**, **Fullscreen**.
+- Buttons: **AUTO**, **First person**, **Wide**, **Orbit**, **Cinematic**, **👍 Good cut**, **👎 Bad cut**, **Flip**, **Fullscreen**.
   Keys: `0` auto, `1` `2` `3` angles, `=` / `-` rate.
 - AI decision bars (model) with white ticks (rule baseline), assessment metrics, game stats, the shot timeline for the last 2 minutes, the decision log, the event feed and the CSV downloads.
 
@@ -99,15 +83,30 @@ angle and shot, the probability bars with rule-baseline ticks, the last decision
 screen-time split), the event feed, the stream URL and the telemetry folder.
 **Toggle:** left thumbstick click on Quest, or **F1**. Spectators never see it.
 
+## 6. VR AI Director app (Windows game library)
+
+VGun can be launched and controlled by the VR AI Director desktop app. The link is
+`Assets/Scripts/Broadcast/Integration/VRAIDirectorLink.cs`, adapted from the Game Builder kit's AutoDirector link
+(VGun has no AutoDirector package). It only wakes up when the app launches the game (`VRAIDETECTOR_PIPE` is set). Then:
+
+- the game window shows VGun's AI spectator camera instead of the headset mirror, and the app captures and streams it;
+- the app's camera lock maps **CloseUp** to first person, **Wide** to wide, **Orbit** to orbit and **Follow** to cinematic.
+  A lock holds that exact shot ("Manual camera"), and **Automatic** hands control back to the AI;
+- the app's styles set the director's minimum shot length and camera smoothing: Action 1.5 s, Balanced 2.5 s, Calm 4 s;
+- the director also runs in the menu, so the app has a picture as soon as the game opens. The browser doesn't open on its own.
+
+Build, test, package and publish on the Windows PC with `Docs/VRAIDirector_Windows_Steps.md`.
+
 ## Files
 
 **New**
 - `Assets/Scripts/Broadcast/` contains `GameEvents`, `GameStateTracker`, `CameraTaxonomy`, `SpectatorRig`, `DirectorPolicy`,
   `DirectorAI`, `TelemetryRecorder`, `BroadcastServer`, `BroadcastHub`, `SessionController`, `AIPanel` and `BroadcastConfig` (all settings).
 - `Assets/Resources/BroadcastWeb/index.html` is the viewer page.
-- `Assets/Resources/DirectorAI/director_policy.json` and `training_report.txt` are the trained model.
+- `Assets/Resources/DirectorAI/director_policy.json` and `training_report.txt` are the old MLP (no longer used).
 - `Tools/DirectorTraining/train_director.py` and `analyze_sessions.py`.
-- `Docs/` contains this file and `CameraTaxonomy.md`.
+- `Docs/` contains this file, `CameraTaxonomy.md` and `VRAIDirector_Windows_Steps.md`.
+- `Assets/Scripts/Broadcast/Integration/VRAIDirectorLink.cs` is the VR AI Director app link.
 
 **Changed** (one-line `GameEventBus.Raise(...)` hooks, marked `// telemetry / AI director`)
 - `Gun.cs` (shot, reload), `EnemyAi.cs` (spawn, attack, hit, kill), `wave.cs` (wave start/complete), `Target.cs`,

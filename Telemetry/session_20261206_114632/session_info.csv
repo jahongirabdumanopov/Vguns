@@ -1,0 +1,14 @@
+key,value
+session_id,20261206_114632
+started_local,2026-12-06 11:46:32
+scene,Endless Level
+product,Virtual Guns
+app_version,1
+unity_version,2020.3.39f1
+platform,OSXEditor
+device_model,"Mac16,1"
+xr_device,
+initial_health,10
+director_model,Utility director v2 (4 angles)
+stream_url,http://172.30.1.95:8080/
+frame_rate_hz,10

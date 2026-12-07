@@ -14,7 +14,7 @@ namespace VGuns.Broadcast
         public DecisionSource Source;
         public string Trigger;
         public float Confidence;
-        public float[] Probs = new float[3];
+        public float[] Probs = new float[CameraTaxonomy.AngleCount];
         public float HeldSeconds;
         public string Reason;
     }
@@ -27,7 +27,7 @@ namespace VGuns.Broadcast
         public int RatingsUp, RatingsDown;
         public float ConfidenceSum;
         public float LatencySum;
-        public readonly float[] AngleTime = new float[3];
+        public readonly float[] AngleTime = new float[CameraTaxonomy.AngleCount];
         public readonly List<float> ShotLengths = new List<float>();
 
         public float AvgConfidence { get { return Ticks > 0 ? ConfidenceSum / Ticks : 0f; } }
@@ -52,41 +52,47 @@ namespace VGuns.Broadcast
 
         public float SharePct(CameraAngle a)
         {
-            float total = AngleTime[0] + AngleTime[1] + AngleTime[2];
+            float total = 0f;
+            foreach (var x in AngleTime) total += x;
             return total > 0f ? 100f * AngleTime[(int)a] / total : 0f;
         }
     }
 
     /// <summary>
-    /// AI camera director. Every tick it builds the feature vector, asks the trained
-    /// policy for P(FPV/TPV/CINE), and applies broadcast "shot grammar":
-    ///   - minimum hold time (no flicker), shorter when an important event fires
-    ///   - hysteresis margin before switching
-    ///   - maximum hold time (keep it interesting)
-    ///   - player death: FPV is not allowed and the chosen shot is held
-    /// Then it picks the concrete shot inside the angle (kill cam, death cam, wide...).
-    /// A viewer can override from the web page; the AI keeps predicting and the
-    /// human choice is logged as a training label.
+    /// AI camera director with four angles: First person, Wide, Orbit, Cinematic.
+    /// Every tick the utility brain (DirectorPolicy) scores the angles from the game state.
+    /// Broadcast shot grammar on top of it:
+    ///   - minimum hold per shot, and a challenger must win for ConfirmTime before a cut (no ping-pong)
+    ///   - events cut straight to their angle: kill / multi-kill / bullet time -> Cinematic, new wave -> Wide
+    ///   - Cinematic is a short moment (about 2.5 s) with a cooldown so it stays special
+    ///   - shot fatigue lowers the score of a shot held too long
+    ///   - if the spectator camera cannot see the player, leave that shot
+    ///   - player death: Cinematic, held
+    /// A viewer can override from the web page / VR AI Director app; the AI keeps scoring and the
+    /// human choice is logged.
     /// </summary>
     public class DirectorAI : MonoBehaviour
     {
         // Tunables
         public float TickInterval = 0.2f;
-        public float MinHold = 2.2f;
-        public float EventMinHold = 0.6f;
-        public float MaxHoldFallback = 12f;
-        public float SwitchMargin = 0.12f;
-        public float KillCamCooldown = 5f;
+        public float MinHold = 3f;
+        public float EventMinHold = 0.8f;
+        public float ConfirmTime = 0.6f;
+        public float SwitchMargin = 0.35f;
+        public float CinematicCooldown = 6f;
+        public float BlockedTolerance = 0.8f;
 
         public DirectorPolicy Policy { get; private set; }
         public DirectorMetrics Metrics { get; private set; }
         public CameraAngle CurrentAngle { get { return rig.Angle; } }
         public ShotKind CurrentShot { get { return rig.Shot; } }
-        public readonly float[] Probs = new float[3];
-        public readonly float[] RuleProbs = new float[3];
+        public readonly float[] Probs = new float[CameraTaxonomy.AngleCount];
+        public readonly float[] RuleProbs = new float[CameraTaxonomy.AngleCount];
         public CameraAngle AiChoice { get; private set; }
         public bool HasOverride { get; private set; }
         public CameraAngle OverrideAngle { get; private set; }
+        /// <summary>Exact shot held while overriding (set by ForceShot, e.g. from the VR AI Director app).</summary>
+        public ShotKind? LockedShot { get; private set; }
         public DirectorDecision LastDecision { get; private set; }
         public readonly List<DirectorDecision> RecentDecisions = new List<DirectorDecision>();
         public string ActiveTrigger { get { return pendingTrigger.HasValue ? pendingTrigger.Value.ToString() : ""; } }
@@ -100,9 +106,10 @@ namespace VGuns.Broadcast
         float nextTick;
         GameEventType? pendingTrigger;
         float pendingTriggerTime;
-        float lastKillCamTime = -999f;
+        float lastCinematicEnd = -999f;
         bool deathHandled;
-        int cineVariety;
+        int challenger = -1;
+        float challengerSince;
 
         public void Init(GameStateTracker s, SpectatorRig r, TelemetryRecorder t)
         {
@@ -118,17 +125,16 @@ namespace VGuns.Broadcast
             GameEventBus.OnEvent -= OnGameEvent;
         }
 
+        /// <summary>Events that are allowed to cut early. PlayerHit is deliberately not one: it fires constantly in a fight.</summary>
         static int Priority(GameEventType t)
         {
             switch (t)
             {
                 case GameEventType.PlayerDeath: return 5;
                 case GameEventType.MultiKill: return 4;
-                case GameEventType.EnemyKilled: return 4;
-                case GameEventType.WaveStarted: return 3;
+                case GameEventType.EnemyKilled: return 3;
                 case GameEventType.BulletTimeStarted: return 3;
-                case GameEventType.PlayerLowHealth: return 2;
-                case GameEventType.PlayerHit: return 2;
+                case GameEventType.WaveStarted: return 2;
                 default: return 0;
             }
         }
@@ -142,12 +148,19 @@ namespace VGuns.Broadcast
                 pendingTrigger = e.Type;
                 pendingTriggerTime = e.SessionTime;
             }
-            // React to death immediately rather than waiting for the next tick.
-            if (e.Type == GameEventType.PlayerDeath) nextTick = 0f;
+            nextTick = 0f;   // react on the next frame, not the next tick
+        }
+
+        /// <summary>Lock one exact shot (manual camera) until SetOverride(null) returns control to the AI.</summary>
+        public void ForceShot(ShotKind shot)
+        {
+            SetOverride(CameraTaxonomy.AngleOf(shot));
+            LockedShot = shot;
         }
 
         public void SetOverride(CameraAngle? angle)
         {
+            LockedShot = null;
             HasOverride = angle.HasValue;
             if (angle.HasValue)
             {
@@ -184,6 +197,29 @@ namespace VGuns.Broadcast
             Tick(now);
         }
 
+        bool CinematicAllowed(float now)
+        {
+            if (rig.Angle == CameraAngle.Cinematic) return true;
+            if (pendingTrigger == GameEventType.MultiKill) return true;
+            return now - lastCinematicEnd > CinematicCooldown;
+        }
+
+        /// <summary>Which angle an event asks for, or null if the event does not force a cut.</summary>
+        CameraAngle? EventAngle(GameEventType t, float now)
+        {
+            switch (t)
+            {
+                case GameEventType.EnemyKilled:
+                case GameEventType.MultiKill:
+                case GameEventType.BulletTimeStarted:
+                    return CinematicAllowed(now) ? CameraAngle.Cinematic : (CameraAngle?)null;
+                case GameEventType.WaveStarted:
+                    return CameraAngle.Wide;
+                default:
+                    return null;
+            }
+        }
+
         void Tick(float now)
         {
             Metrics.Ticks++;
@@ -191,87 +227,103 @@ namespace VGuns.Broadcast
             float held = now - rig.ShotStartTime;
 
             DirectorFeatures.Build(state, current, held, features);
-            Policy.Predict(features, Probs);
+            Policy.Predict(features, current, held, CinematicAllowed(now), Probs);
             HeuristicDirector.Predict(features, RuleProbs);
 
-            if (state.IsDead)
-            {
-                // FPV of a dead player is meaningless for viewers.
-                Probs[0] = 0f;
-                float s = Probs[1] + Probs[2];
-                if (s > 1e-5f) { Probs[1] /= s; Probs[2] /= s; } else { Probs[2] = 1f; }
-            }
-
-            int best = ArgMax(Probs);
+            int best = ArgMax(Policy.Scores);
             AiChoice = (CameraAngle)best;
             Metrics.ConfidenceSum += Probs[best];
             if (best == ArgMax(RuleProbs)) Metrics.RuleAgree++;
 
             string trigger = pendingTrigger.HasValue ? pendingTrigger.Value.ToString() : "";
-            bool eventTrigger = pendingTrigger.HasValue;
-            var spec = CameraTaxonomy.Get(rig.Shot);
-            float maxHold = Mathf.Min(spec.MaxHold, MaxHoldFallback);
-            if (state.IsDead && deathHandled) maxHold = float.PositiveInfinity;
-
             string humanLabel = "";
-            CameraAngle final = current;
+            var spec = CameraTaxonomy.Get(rig.Shot);
 
             if (HasOverride)
             {
                 humanLabel = CameraTaxonomy.Code(OverrideAngle);
                 Metrics.HumanTicks++;
                 if (AiChoice == OverrideAngle) Metrics.HumanAgree++;
-                final = OverrideAngle;
                 if (current != OverrideAngle)
-                {
                     Cut(OverrideAngle, trigger, DecisionSource.Viewer, "Viewer override -> " + humanLabel, held, false);
-                }
-                else if (eventTrigger && OverrideAngle == CameraAngle.Cinematic && held >= EventMinHold)
+                pendingTrigger = null;
+                challenger = -1;
+            }
+            else if (state.IsDead)
+            {
+                if (!deathHandled)
                 {
-                    // Stay cinematic but let events pick the cinematic sub-shot.
-                    ShotKind wanted = SelectShot(CameraAngle.Cinematic, pendingTrigger);
-                    if (wanted != rig.Shot) Cut(CameraAngle.Cinematic, trigger, DecisionSource.Viewer, "Viewer CINE, event " + trigger, held, true);
+                    deathHandled = true;
+                    Cut(CameraAngle.Cinematic, "PlayerDeath", DecisionSource.AI, "PlayerDeath -> CINE: player died, show the fall", held, true);
                 }
                 pendingTrigger = null;
             }
-            else if (state.IsDead && !deathHandled)
-            {
-                deathHandled = true;
-                final = AiChoice;
-                Cut(AiChoice, "PlayerDeath", DecisionSource.AI, Explain(AiChoice, "PlayerDeath"), held, true);
-            }
             else
             {
-                bool canCut = held >= (eventTrigger ? EventMinHold : Mathf.Max(MinHold, spec.MinHold));
-                if (state.IsDead) canCut = false;
+                deathHandled = false;
+                CameraAngle? evAngle = pendingTrigger.HasValue ? EventAngle(pendingTrigger.Value, now) : null;
+                bool minHeld = held >= Mathf.Max(MinHold, spec.MinHold);
 
-                if (canCut && best != (int)current && (eventTrigger || Probs[best] - Probs[(int)current] > SwitchMargin))
+                // 1. Events cut straight to their angle.
+                if (evAngle.HasValue && current != evAngle.Value && held >= EventMinHold)
                 {
-                    final = AiChoice;
-                    Cut(AiChoice, trigger, DecisionSource.AI, Explain(AiChoice, trigger), held, eventTrigger);
-                }
-                else if (canCut && eventTrigger && best == (int)current && current != CameraAngle.FirstPerson)
-                {
-                    // Same angle but the event deserves a different framing (e.g. kill cam while orbiting).
-                    ShotKind wanted = SelectShot(current, pendingTrigger);
-                    if (wanted != rig.Shot)
-                        Cut(current, trigger, DecisionSource.AI, Explain(current, trigger), held, true);
+                    CameraAngle to = evAngle.Value;
+                    Cut(to, trigger, DecisionSource.AI, Explain(to, trigger), held, true);
                     pendingTrigger = null;
+                    challenger = -1;
                 }
-                else if (!state.IsDead && held > maxHold)
+                // 2. The spectator camera cannot see the player: leave the shot.
+                else if (current != CameraAngle.FirstPerson && rig.BlockedSeconds > BlockedTolerance)
                 {
-                    // Shot fatigue: take the best alternative.
-                    int alt = -1;
-                    for (int i = 0; i < 3; i++)
-                        if (i != (int)current && (alt < 0 || Probs[i] > Probs[alt])) alt = i;
-                    final = (CameraAngle)alt;
-                    Cut(final, "MaxHold", DecisionSource.Rule, "Held " + held.ToString("0.0") + "s (max " + maxHold.ToString("0") + "s) -> " + CameraTaxonomy.Code(final), held, false);
+                    int alt = BestOther(current, true);
+                    Cut((CameraAngle)alt, "Blocked", DecisionSource.Rule, "Camera view blocked by the level -> " + CameraTaxonomy.Code((CameraAngle)alt), held, false);
+                    challenger = -1;
+                }
+                // 3. Cinematic is a moment, not a state.
+                else if (current == CameraAngle.Cinematic && held >= spec.MaxHold)
+                {
+                    int alt = BestOther(current, false);
+                    Cut((CameraAngle)alt, "CineEnd", DecisionSource.Rule, "Cinematic moment over -> " + CameraTaxonomy.Code((CameraAngle)alt) + Because((CameraAngle)alt), held, false);
+                    challenger = -1;
+                }
+                // 4. Utility switch, only after a minimum hold and if the challenger keeps winning.
+                else if (best != (int)current && minHeld && Policy.Scores[best] - Policy.Scores[(int)current] > SwitchMargin)
+                {
+                    if (challenger != best) { challenger = best; challengerSince = now; }
+                    if (now - challengerSince >= ConfirmTime)
+                    {
+                        Cut(AiChoice, trigger, DecisionSource.AI, Explain(AiChoice, trigger), held, false);
+                        challenger = -1;
+                    }
+                }
+                else
+                {
+                    challenger = -1;
+                }
+                // 5. Hard safety net in case scores tie for a long time.
+                if (rig.Angle == current && held > spec.MaxHold + 6f)
+                {
+                    int alt = BestOther(current, false);
+                    Cut((CameraAngle)alt, "MaxHold", DecisionSource.Rule, "Held " + held.ToString("0.0") + "s -> " + CameraTaxonomy.Code((CameraAngle)alt), held, false);
                 }
 
-                if (eventTrigger && canCut) pendingTrigger = null;
+                // An event that could not be used (e.g. kill during the cinematic cooldown) is dropped.
+                if (pendingTrigger.HasValue && (evAngle == null || current == evAngle.Value) && held >= EventMinHold) pendingTrigger = null;
             }
 
             telemetry.LogTick(now, features, Probs, RuleProbs, AiChoice, rig.Angle, humanLabel, HasOverride, trigger);
+        }
+
+        int BestOther(CameraAngle current, bool preferFirstPerson)
+        {
+            if (preferFirstPerson) return (int)CameraAngle.FirstPerson;
+            int alt = -1;
+            for (int i = 0; i < Probs.Length; i++)
+            {
+                if (i == (int)current || i == (int)CameraAngle.Cinematic) continue;
+                if (alt < 0 || Policy.Scores[i] > Policy.Scores[alt]) alt = i;
+            }
+            return alt;
         }
 
         void Cut(CameraAngle angle, string trigger, DecisionSource source, string reason, float held, bool fromEvent)
@@ -281,8 +333,8 @@ namespace VGuns.Broadcast
                 trig = (GameEventType)System.Enum.Parse(typeof(GameEventType), trigger);
 
             ShotKind from = rig.Shot;
-            ShotKind to = SelectShot(angle, trig);
-            if (to == ShotKind.CINE_KillCam) lastKillCamTime = GameEventBus.Now;
+            ShotKind to = HasOverride && LockedShot.HasValue ? LockedShot.Value : CameraTaxonomy.ShotOf(angle);
+            if (CameraTaxonomy.AngleOf(from) == CameraAngle.Cinematic && angle != CameraAngle.Cinematic) lastCinematicEnd = GameEventBus.Now;
 
             var d = new DirectorDecision
             {
@@ -295,7 +347,7 @@ namespace VGuns.Broadcast
                 HeldSeconds = held,
                 Reason = reason + " | " + CameraTaxonomy.ShotName(to)
             };
-            System.Array.Copy(Probs, d.Probs, 3);
+            System.Array.Copy(Probs, d.Probs, Probs.Length);
 
             Metrics.Cuts++;
             Metrics.ShotLengths.Add(held);
@@ -314,56 +366,21 @@ namespace VGuns.Broadcast
                 CameraTaxonomy.Code(CameraTaxonomy.AngleOf(from)) + "->" + CameraTaxonomy.Code(angle));
         }
 
-        /// <summary>Choose the concrete framing inside an angle.</summary>
-        ShotKind SelectShot(CameraAngle angle, GameEventType? trigger)
+        string Because(CameraAngle a)
         {
-            switch (angle)
-            {
-                case CameraAngle.FirstPerson:
-                    return ShotKind.FPV_Stabilized;
-
-                case CameraAngle.ThirdPerson:
-                    if (state.IsDead) return ShotKind.TPV_OverShoulder;
-                    if (state.NearestEnemy != null && (state.NearestEnemyDist < 12f || trigger == GameEventType.PlayerHit))
-                        return ShotKind.TPV_ThreatFocus;
-                    return ShotKind.TPV_OverShoulder;
-
-                default:
-                    if (state.IsDead) return ShotKind.CINE_DeathCam;
-                    if ((trigger == GameEventType.EnemyKilled || trigger == GameEventType.MultiKill)
-                        && GameEventBus.Now - lastKillCamTime > KillCamCooldown)
-                        return ShotKind.CINE_KillCam;
-                    if (trigger == GameEventType.WaveStarted) return ShotKind.CINE_WideEstablishing;
-                    if (trigger == GameEventType.BulletTimeStarted) return ShotKind.CINE_LowHero;
-                    if (state.Enemies.Count >= 3) return ShotKind.CINE_WideEstablishing;
-                    if (state.Enemies.Count == 0) return ShotKind.CINE_Orbit;
-                    cineVariety++;
-                    return cineVariety % 2 == 0 ? ShotKind.CINE_LowHero : ShotKind.CINE_Orbit;
-            }
+            string why = Policy.Why(a, 2);
+            return string.IsNullOrEmpty(why) ? "" : " (" + why + ")";
         }
 
-        /// <summary>Human-readable reason built from the situation the model saw.</summary>
+        /// <summary>Human-readable reason: the trigger, the angle, its confidence and the top scoring considerations.</summary>
         string Explain(CameraAngle chosen, string trigger)
         {
             var sb = new StringBuilder();
             sb.Append(string.IsNullOrEmpty(trigger) ? "Situation" : trigger)
               .Append(" -> ").Append(CameraTaxonomy.Code(chosen))
               .Append(" (p=").Append(Probs[(int)chosen].ToString("0.00")).Append(")");
-
-            var why = new List<string>();
-            if (features[14] > 0.5f) why.Add("player dead");
-            if (features[15] > 0.5f) why.Add("enemy just killed");
-            if (features[16] > 0.5f) why.Add("player just hit");
-            if (features[17] > 0.5f) why.Add("wave started");
-            if (features[19] > 0.5f) why.Add("bullet time");
-            if (features[1] > 0.5f) why.Add("low health");
-            if (features[4] > 0.2f) why.Add(state.EnemiesInRange + " enemy in range");
-            if (features[8] > 0.4f) why.Add("fast head motion");
-            if (features[5] > 0.3f && features[8] < 0.3f) why.Add("steady aiming");
-            if (features[2] < 0.01f && features[5] < 0.01f) why.Add("downtime");
-            if (features[18] > 0.5f) why.Add("reloading");
-            if (features[10] > 0.5f) why.Add("shot getting long");
-            if (why.Count > 0) sb.Append(": ").Append(string.Join(", ", why.ToArray()));
+            string why = Policy.Why(chosen, 3);
+            if (!string.IsNullOrEmpty(why)) sb.Append(": ").Append(why);
             return sb.ToString();
         }
 

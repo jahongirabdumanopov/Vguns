@@ -83,6 +83,11 @@ namespace VGuns.Broadcast
         }
 
         // ------------------------------------------------------------------
+        static void AppendArray(StringBuilder sb, float[] v)
+        {
+            for (int i = 0; i < v.Length; i++) { if (i > 0) sb.Append(','); sb.Append(Json.Num(v[i])); }
+        }
+
         public string BuildStateJson(BroadcastHub hub)
         {
             var s = State; var d = Director; var r = Rig; var m = d.Metrics;
@@ -99,8 +104,8 @@ namespace VGuns.Broadcast
             sb.Append(",\"held\":").Append(Json.Num(d.TimeInShot));
             sb.Append(",\"aiChoice\":").Append(Json.Str(CameraTaxonomy.Code(d.AiChoice)));
             sb.Append(",\"override\":").Append(d.HasOverride ? Json.Str(CameraTaxonomy.Code(d.OverrideAngle)) : "null");
-            sb.Append(",\"probs\":[").Append(Json.Num(d.Probs[0])).Append(',').Append(Json.Num(d.Probs[1])).Append(',').Append(Json.Num(d.Probs[2])).Append(']');
-            sb.Append(",\"ruleProbs\":[").Append(Json.Num(d.RuleProbs[0])).Append(',').Append(Json.Num(d.RuleProbs[1])).Append(',').Append(Json.Num(d.RuleProbs[2])).Append(']');
+            sb.Append(",\"probs\":["); AppendArray(sb, d.Probs); sb.Append(']');
+            sb.Append(",\"ruleProbs\":["); AppendArray(sb, d.RuleProbs); sb.Append(']');
             sb.Append(",\"reason\":").Append(Json.Str(d.LastDecision != null ? d.LastDecision.Reason : ""));
             sb.Append(",\"trigger\":").Append(Json.Str(d.ActiveTrigger));
 
@@ -132,9 +137,9 @@ namespace VGuns.Broadcast
             sb.Append(",\"humanAgreement\":").Append(m.HumanTicks > 0 ? Json.Num(m.HumanAgreement) : "null");
             sb.Append(",\"up\":").Append(m.RatingsUp);
             sb.Append(",\"down\":").Append(m.RatingsDown);
-            sb.Append(",\"share\":[").Append(Json.Num(m.SharePct(CameraAngle.FirstPerson))).Append(',')
-              .Append(Json.Num(m.SharePct(CameraAngle.ThirdPerson))).Append(',')
-              .Append(Json.Num(m.SharePct(CameraAngle.Cinematic))).Append(']');
+            sb.Append(",\"share\":[");
+            for (int i = 0; i < CameraTaxonomy.AngleCount; i++) { if (i > 0) sb.Append(','); sb.Append(Json.Num(m.SharePct((CameraAngle)i))); }
+            sb.Append(']');
             sb.Append('}');
 
             sb.Append(",\"model\":{\"name\":").Append(Json.Str(d.Policy.Name))

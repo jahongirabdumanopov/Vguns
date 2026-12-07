@@ -93,9 +93,9 @@ namespace VGuns.Broadcast
                 frames = Open("frames.csv", "t,frame,timescale,fps,head_x,head_y,head_z,head_yaw,head_pitch,head_ang_speed,player_speed,health,enemies_alive,nearest_enemy_m,enemies_in_range,kills,shots,hits_taken,intensity,camera_angle,camera_shot,cam_x,cam_y,cam_z,viewers");
                 var th = new StringBuilder("t");
                 foreach (var name in DirectorFeatures.Names) th.Append(',').Append(name);
-                th.Append(",p_fpv,p_tpv,p_cine,rule_fpv,rule_tpv,rule_cine,ai_choice,final_choice,human_label,override_active,trigger");
+                th.Append(",p_fpv,p_wide,p_orbit,p_cine,rule_fpv,rule_wide,rule_orbit,rule_cine,ai_choice,final_choice,human_label,override_active,trigger");
                 ticks = Open("director_ticks.csv", th.ToString());
-                decisions = Open("camera_decisions.csv", "t,from_angle,from_shot,to_angle,to_shot,source,trigger,confidence,p_fpv,p_tpv,p_cine,held_s,reason");
+                decisions = Open("camera_decisions.csv", "t,from_angle,from_shot,to_angle,to_shot,source,trigger,confidence,p_fpv,p_wide,p_orbit,p_cine,held_s,reason");
                 ratings = Open("ratings.csv", "t,rating,source,camera_angle,camera_shot,seconds_since_cut,note");
 
                 CameraTaxonomy.WriteCsv(Path.Combine(folder, "camera_taxonomy.csv"));
@@ -166,8 +166,8 @@ namespace VGuns.Broadcast
             sb.Length = 0;
             sb.Append(Csv.F(t));
             for (int i = 0; i < f.Length; i++) sb.Append(',').Append(Csv.F(f[i], "0.####"));
-            sb.Append(',').Append(Csv.F(p[0], "0.####")).Append(',').Append(Csv.F(p[1], "0.####")).Append(',').Append(Csv.F(p[2], "0.####"));
-            sb.Append(',').Append(Csv.F(rule[0], "0.####")).Append(',').Append(Csv.F(rule[1], "0.####")).Append(',').Append(Csv.F(rule[2], "0.####"));
+            for (int i = 0; i < p.Length; i++) sb.Append(',').Append(Csv.F(p[i], "0.####"));
+            for (int i = 0; i < rule.Length; i++) sb.Append(',').Append(Csv.F(rule[i], "0.####"));
             sb.Append(',').Append(CameraTaxonomy.Code(ai))
               .Append(',').Append(CameraTaxonomy.Code(final))
               .Append(',').Append(humanLabel ?? "")
@@ -188,7 +188,7 @@ namespace VGuns.Broadcast
               .Append(d.Source).Append(',')
               .Append(d.Trigger).Append(',')
               .Append(Csv.F(d.Confidence)).Append(',')
-              .Append(Csv.F(d.Probs[0])).Append(',').Append(Csv.F(d.Probs[1])).Append(',').Append(Csv.F(d.Probs[2])).Append(',')
+              .Append(Csv.F(d.Probs[0])).Append(',').Append(Csv.F(d.Probs[1])).Append(',').Append(Csv.F(d.Probs[2])).Append(',').Append(Csv.F(d.Probs[3])).Append(',')
               .Append(Csv.F(d.HeldSeconds)).Append(',')
               .Append(Csv.Escape(d.Reason));
             decisions.WriteLine(sb.ToString());
@@ -308,7 +308,8 @@ namespace VGuns.Broadcast
                     lines.Add("cuts_per_minute," + Csv.F(m.CutsPerMinute(GameEventBus.Now), "0.##"));
                     lines.Add("avg_shot_length_s," + Csv.F(m.AvgShotLength, "0.##"));
                     lines.Add("time_fpv_pct," + Csv.F(m.SharePct(CameraAngle.FirstPerson), "0.#"));
-                    lines.Add("time_tpv_pct," + Csv.F(m.SharePct(CameraAngle.ThirdPerson), "0.#"));
+                    lines.Add("time_wide_pct," + Csv.F(m.SharePct(CameraAngle.Wide), "0.#"));
+                    lines.Add("time_orbit_pct," + Csv.F(m.SharePct(CameraAngle.Orbit), "0.#"));
                     lines.Add("time_cine_pct," + Csv.F(m.SharePct(CameraAngle.Cinematic), "0.#"));
                     lines.Add("avg_confidence," + Csv.F(m.AvgConfidence));
                     lines.Add("event_cuts," + m.EventCuts);

@@ -1,0 +1,4 @@
+t,frame,type,actor,target,value,x,y,z,camera_angle,camera_shot,detail
+0.077,0,SessionStart,system,Endless Level,10,9.59,-6.17,-6.24,FPV,FPV_Stabilized,telemetry=/Users/abdumanopovjahongir/Desktop/Capstone/VGuns-Unity-VR/Telemetry/session_20261203_204642
+34.495,5,ViewerOverride,viewer,,0,9.59,-6.55,-6.24,FPV,FPV_Stabilized,FPV
+43.534,2174,SessionEnd,system,Endless Level,0,0,0,0,FPV,FPV_Stabilized,application quit

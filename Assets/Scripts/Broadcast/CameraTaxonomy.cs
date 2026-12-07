@@ -4,25 +4,22 @@ using System.Text;
 
 namespace VGuns.Broadcast
 {
-    /// <summary>The three top-level camera angles the director AI chooses between.</summary>
+    /// <summary>The four camera angles the director AI chooses between.</summary>
     public enum CameraAngle
     {
         FirstPerson = 0,
-        ThirdPerson = 1,
-        Cinematic = 2
+        Wide = 1,
+        Orbit = 2,
+        Cinematic = 3
     }
 
-    /// <summary>Concrete shots. Each belongs to exactly one CameraAngle.</summary>
+    /// <summary>Concrete shots: one per angle (the rig adapts the framing to the situation).</summary>
     public enum ShotKind
     {
         FPV_Stabilized = 0,
-        TPV_OverShoulder = 1,
-        TPV_ThreatFocus = 2,
-        CINE_Orbit = 3,
-        CINE_WideEstablishing = 4,
-        CINE_KillCam = 5,
-        CINE_DeathCam = 6,
-        CINE_LowHero = 7
+        WIDE_Overview = 1,
+        ORBIT_Player = 2,
+        CINE_Action = 3
     }
 
     public enum ShotSize { CloseUp, Medium, MediumWide, Wide }
@@ -52,55 +49,33 @@ namespace VGuns.Broadcast
     /// </summary>
     public static class CameraTaxonomy
     {
+        public const int AngleCount = 4;
+
         public static readonly ShotSpec[] Shots =
         {
             new ShotSpec { Kind = ShotKind.FPV_Stabilized, Angle = CameraAngle.FirstPerson, Label = "First person",
                 Size = ShotSize.CloseUp, Height = ShotHeight.EyeLevel, Movement = ShotMovement.HeadLocked,
-                Subject = "player view", FieldOfView = 80f, MinHold = 2f, MaxHold = 12f,
-                Triggers = "steady aiming; active shooting; enemy close in front",
+                Subject = "player view", FieldOfView = 80f, MinHold = 3f, MaxHold = 14f,
+                Triggers = "active shooting; steady aiming; enemy close in front",
                 Purpose = "Player's own view with head jitter and roll removed so viewers do not get motion sick" },
 
-            new ShotSpec { Kind = ShotKind.TPV_OverShoulder, Angle = CameraAngle.ThirdPerson, Label = "Third person",
-                Size = ShotSize.Medium, Height = ShotHeight.EyeLevel, Movement = ShotMovement.Follow,
-                Subject = "player avatar", FieldOfView = 65f, MinHold = 2f, MaxHold = 12f,
-                Triggers = "fast head movement; reloading; low health",
-                Purpose = "Over-the-shoulder follow camera showing the player's body and surroundings" },
+            new ShotSpec { Kind = ShotKind.WIDE_Overview, Angle = CameraAngle.Wide, Label = "Wide",
+                Size = ShotSize.Wide, Height = ShotHeight.High, Movement = ShotMovement.Crane,
+                Subject = "player + nearby enemies", FieldOfView = 62f, MinHold = 3f, MaxHold = 8f,
+                Triggers = "wave started; several enemies around; player under fire; fast head motion",
+                Purpose = "High three-quarter shot behind the player that shows the arena and where the enemies are" },
 
-            new ShotSpec { Kind = ShotKind.TPV_ThreatFocus, Angle = CameraAngle.ThirdPerson, Label = "Third person - threat",
-                Size = ShotSize.MediumWide, Height = ShotHeight.EyeLevel, Movement = ShotMovement.Follow,
-                Subject = "player + nearest enemy", FieldOfView = 62f, MinHold = 2f, MaxHold = 10f,
-                Triggers = "player hit; enemies within attack range",
-                Purpose = "Behind the player, aimed at the nearest enemy so viewers see where danger comes from" },
-
-            new ShotSpec { Kind = ShotKind.CINE_Orbit, Angle = CameraAngle.Cinematic, Label = "Cinematic - orbit",
-                Size = ShotSize.MediumWide, Height = ShotHeight.High, Movement = ShotMovement.Orbit,
-                Subject = "player avatar", FieldOfView = 60f, MinHold = 3f, MaxHold = 10f,
-                Triggers = "downtime; no enemies; between waves",
+            new ShotSpec { Kind = ShotKind.ORBIT_Player, Angle = CameraAngle.Orbit, Label = "Orbit",
+                Size = ShotSize.MediumWide, Height = ShotHeight.EyeLevel, Movement = ShotMovement.Orbit,
+                Subject = "player avatar", FieldOfView = 58f, MinHold = 3f, MaxHold = 9f,
+                Triggers = "downtime; between waves; reloading; low health",
                 Purpose = "Slow orbit around the player during quiet moments" },
 
-            new ShotSpec { Kind = ShotKind.CINE_WideEstablishing, Angle = CameraAngle.Cinematic, Label = "Cinematic - wide",
-                Size = ShotSize.Wide, Height = ShotHeight.High, Movement = ShotMovement.Crane,
-                Subject = "player + all enemies", FieldOfView = 70f, MinHold = 2.5f, MaxHold = 8f,
-                Triggers = "wave started; many enemies alive",
-                Purpose = "High wide shot that establishes the arena and enemy positions" },
-
-            new ShotSpec { Kind = ShotKind.CINE_KillCam, Angle = CameraAngle.Cinematic, Label = "Cinematic - kill cam",
-                Size = ShotSize.Medium, Height = ShotHeight.Low, Movement = ShotMovement.Dolly,
-                Subject = "killed enemy + shooter", FieldOfView = 55f, MinHold = 1.5f, MaxHold = 4f,
-                Triggers = "enemy killed; multi-kill",
-                Purpose = "Side-on replay-style framing of the shooter and the enemy that just died" },
-
-            new ShotSpec { Kind = ShotKind.CINE_DeathCam, Angle = CameraAngle.Cinematic, Label = "Cinematic - death cam",
-                Size = ShotSize.Wide, Height = ShotHeight.Overhead, Movement = ShotMovement.Crane,
-                Subject = "player death spot", FieldOfView = 60f, MinHold = 3f, MaxHold = 999f,
-                Triggers = "player death",
-                Purpose = "Crane up and away from the player's position when they die" },
-
-            new ShotSpec { Kind = ShotKind.CINE_LowHero, Angle = CameraAngle.Cinematic, Label = "Cinematic - low hero",
-                Size = ShotSize.Medium, Height = ShotHeight.Low, Movement = ShotMovement.Follow,
-                Subject = "player avatar (front)", FieldOfView = 55f, MinHold = 2f, MaxHold = 6f,
-                Triggers = "bullet time; intense moment",
-                Purpose = "Low angle in front of the player looking up for dramatic moments" },
+            new ShotSpec { Kind = ShotKind.CINE_Action, Angle = CameraAngle.Cinematic, Label = "Cinematic",
+                Size = ShotSize.Medium, Height = ShotHeight.EyeLevel, Movement = ShotMovement.Dolly,
+                Subject = "player + enemy that just died (or the player's death)", FieldOfView = 50f, MinHold = 2.2f, MaxHold = 3.6f,
+                Triggers = "enemy killed; multi-kill; bullet time; player death",
+                Purpose = "Short dramatic side-on shot with a slow push-in, then back to the game" },
         };
 
         public static ShotSpec Get(ShotKind kind)
@@ -118,7 +93,8 @@ namespace VGuns.Broadcast
             switch (angle)
             {
                 case CameraAngle.FirstPerson: return "FPV";
-                case CameraAngle.ThirdPerson: return "TPV";
+                case CameraAngle.Wide: return "WIDE";
+                case CameraAngle.Orbit: return "ORBIT";
                 default: return "CINE";
             }
         }
@@ -129,9 +105,10 @@ namespace VGuns.Broadcast
             if (string.IsNullOrEmpty(code)) return false;
             switch (code.Trim().ToUpperInvariant())
             {
-                case "FPV": case "FIRST": case "0": angle = CameraAngle.FirstPerson; return true;
-                case "TPV": case "THIRD": case "1": angle = CameraAngle.ThirdPerson; return true;
-                case "CINE": case "CINEMATIC": case "2": angle = CameraAngle.Cinematic; return true;
+                case "FPV": case "FIRST": case "1": angle = CameraAngle.FirstPerson; return true;
+                case "WIDE": case "2": angle = CameraAngle.Wide; return true;
+                case "ORBIT": case "3": angle = CameraAngle.Orbit; return true;
+                case "CINE": case "CINEMATIC": case "4": angle = CameraAngle.Cinematic; return true;
             }
             return false;
         }
@@ -141,14 +118,15 @@ namespace VGuns.Broadcast
             switch (kind)
             {
                 case ShotKind.FPV_Stabilized: return "Stabilized";
-                case ShotKind.TPV_OverShoulder: return "Over-shoulder";
-                case ShotKind.TPV_ThreatFocus: return "Threat focus";
-                case ShotKind.CINE_Orbit: return "Orbit";
-                case ShotKind.CINE_WideEstablishing: return "Wide";
-                case ShotKind.CINE_KillCam: return "Kill cam";
-                case ShotKind.CINE_DeathCam: return "Death cam";
-                default: return "Low hero";
+                case ShotKind.WIDE_Overview: return "Overview";
+                case ShotKind.ORBIT_Player: return "Player orbit";
+                default: return "Action";
             }
+        }
+
+        public static ShotKind ShotOf(CameraAngle angle)
+        {
+            return (ShotKind)(int)angle;
         }
 
         public static void WriteCsv(string path)
