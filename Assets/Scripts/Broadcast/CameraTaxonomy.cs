@@ -4,13 +4,12 @@ using System.Text;
 
 namespace VGuns.Broadcast
 {
-    /// <summary>The four camera angles the director AI chooses between.</summary>
+    /// <summary>The three camera angles the director AI chooses between.</summary>
     public enum CameraAngle
     {
         FirstPerson = 0,
         Wide = 1,
-        Orbit = 2,
-        Cinematic = 3
+        Orbit = 2
     }
 
     /// <summary>Concrete shots: one per angle (the rig adapts the framing to the situation).</summary>
@@ -18,8 +17,7 @@ namespace VGuns.Broadcast
     {
         FPV_Stabilized = 0,
         WIDE_Overview = 1,
-        ORBIT_Player = 2,
-        CINE_Action = 3
+        ORBIT_Player = 2
     }
 
     public enum ShotSize { CloseUp, Medium, MediumWide, Wide }
@@ -49,7 +47,7 @@ namespace VGuns.Broadcast
     /// </summary>
     public static class CameraTaxonomy
     {
-        public const int AngleCount = 4;
+        public const int AngleCount = 3;
 
         public static readonly ShotSpec[] Shots =
         {
@@ -62,7 +60,7 @@ namespace VGuns.Broadcast
             new ShotSpec { Kind = ShotKind.WIDE_Overview, Angle = CameraAngle.Wide, Label = "Wide",
                 Size = ShotSize.Wide, Height = ShotHeight.High, Movement = ShotMovement.Crane,
                 Subject = "player + nearby enemies", FieldOfView = 62f, MinHold = 3f, MaxHold = 8f,
-                Triggers = "wave started; several enemies around; player under fire; fast head motion",
+                Triggers = "wave started; several enemies around; player under fire; fast head motion; player death",
                 Purpose = "High three-quarter shot behind the player that shows the arena and where the enemies are" },
 
             new ShotSpec { Kind = ShotKind.ORBIT_Player, Angle = CameraAngle.Orbit, Label = "Orbit",
@@ -70,12 +68,6 @@ namespace VGuns.Broadcast
                 Subject = "player avatar", FieldOfView = 58f, MinHold = 3f, MaxHold = 9f,
                 Triggers = "downtime; between waves; reloading; low health",
                 Purpose = "Slow orbit around the player during quiet moments" },
-
-            new ShotSpec { Kind = ShotKind.CINE_Action, Angle = CameraAngle.Cinematic, Label = "Cinematic",
-                Size = ShotSize.Medium, Height = ShotHeight.EyeLevel, Movement = ShotMovement.Dolly,
-                Subject = "player + enemy that just died (or the player's death)", FieldOfView = 50f, MinHold = 2.2f, MaxHold = 3.6f,
-                Triggers = "enemy killed; multi-kill; bullet time; player death",
-                Purpose = "Short dramatic side-on shot with a slow push-in, then back to the game" },
         };
 
         public static ShotSpec Get(ShotKind kind)
@@ -94,8 +86,7 @@ namespace VGuns.Broadcast
             {
                 case CameraAngle.FirstPerson: return "FPV";
                 case CameraAngle.Wide: return "WIDE";
-                case CameraAngle.Orbit: return "ORBIT";
-                default: return "CINE";
+                default: return "ORBIT";
             }
         }
 
@@ -108,7 +99,6 @@ namespace VGuns.Broadcast
                 case "FPV": case "FIRST": case "1": angle = CameraAngle.FirstPerson; return true;
                 case "WIDE": case "2": angle = CameraAngle.Wide; return true;
                 case "ORBIT": case "3": angle = CameraAngle.Orbit; return true;
-                case "CINE": case "CINEMATIC": case "4": angle = CameraAngle.Cinematic; return true;
             }
             return false;
         }
@@ -119,8 +109,7 @@ namespace VGuns.Broadcast
             {
                 case ShotKind.FPV_Stabilized: return "Stabilized";
                 case ShotKind.WIDE_Overview: return "Overview";
-                case ShotKind.ORBIT_Player: return "Player orbit";
-                default: return "Action";
+                default: return "Player orbit";
             }
         }
 

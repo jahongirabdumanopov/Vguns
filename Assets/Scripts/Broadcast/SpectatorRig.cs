@@ -13,7 +13,7 @@ namespace VGuns.Broadcast
     /// renders into a RenderTexture, frames the shot the director picks, and
     /// hands JPEG frames to the web stream.
     /// Also spawns a simple stand-in body for the player that only the spectator
-    /// camera can see (so third-person and cinematic shots show where the player is).
+    /// camera can see (so wide and orbit shots show where the player is).
     /// </summary>
     public class SpectatorRig : MonoBehaviour
     {
@@ -40,14 +40,10 @@ namespace VGuns.Broadcast
 
         // Shot context
         float orbitAngle;
-        Vector3 deathStartPos;
-        Quaternion deathStartRot;
         Vector3 velocity;
         bool snapNext;
         float shotYaw;           // base direction of the current shot, locked at the cut (no swinging with head turns)
         float yawOffset;         // offset found by the clear-view search
-        float sideSign = 1f;     // cinematic: which side of the action line
-        Vector3 cineTarget;      // cinematic: what the player is looking at (the enemy that died)
         float floorY;
         float blockedTime;
 
@@ -173,8 +169,6 @@ namespace VGuns.Broadcast
             if (Cam != null)
             {
                 Cam.fieldOfView = spec.FieldOfView;
-                deathStartPos = Cam.transform.position;
-                deathStartRot = Cam.transform.rotation;
             }
             if (state == null || state.Head == null) return;
 
@@ -199,28 +193,6 @@ namespace VGuns.Broadcast
                 {
                     // start behind the player's shoulder and swing round
                     orbitAngle = Yaw(-fwd) + 35f;
-                    break;
-                }
-                case ShotKind.CINE_Action:
-                {
-                    if (state.IsDead)
-                    {
-                        deathStartPos = head;
-                        deathStartRot = state.Head.rotation;
-                        break;
-                    }
-                    bool recentKill = GameEventBus.Now - state.LastKillTime < 3f;
-                    if (recentKill) cineTarget = state.LastKillPosition + Vector3.up * 0.9f;
-                    else if (state.NearestEnemy != null) cineTarget = state.NearestEnemy.transform.position + Vector3.up * 0.9f;
-                    else cineTarget = head + fwd * 6f;
-                    Vector3 d = cineTarget - head; d.y = 0f;
-                    shotYaw = Yaw(d.sqrMagnitude > 0.25f ? d : fwd);
-                    // pick the side of the action line the camera can see from
-                    sideSign = 1f;
-                    Vector3 a = CinePosition(head, 1f, 0f), b = CinePosition(head, -1f, 0f);
-                    bool okA = GoodSpot(a, head), okB = GoodSpot(b, head);
-                    if (!okA && okB) sideSign = -1f;
-                    else if (okA == okB && Vector3.Distance(deathStartPos, b) > Vector3.Distance(deathStartPos, a)) sideSign = -1f;  // the bigger visual change reads as a deliberate cut
                     break;
                 }
             }
@@ -264,15 +236,6 @@ namespace VGuns.Broadcast
                 if (d < 15f) spread = Mathf.Max(spread, d);
             }
             return Mathf.Clamp(spread * 1.3f + 4.5f, 6f, 13f);
-        }
-
-        Vector3 CinePosition(Vector3 head, float side, float progress)
-        {
-            Vector3 axis = Dir(shotYaw);
-            Vector3 right = Vector3.Cross(Vector3.up, axis);
-            float back = Mathf.Lerp(2.3f, 1.7f, progress);       // slow push-in
-            float sideAmt = Mathf.Lerp(1.5f, 1.1f, progress);
-            return head - axis * back + right * (sideAmt * side) - Vector3.up * 0.2f;
         }
 
         /// <summary>Camera spot is outside geometry, above the player's floor and can see the subject.</summary>
@@ -363,6 +326,7 @@ namespace VGuns.Broadcast
             float rotSharpness = 10f;
             float t = GameEventBus.Now - ShotStartTime;
             Vector3 subject = head - Vector3.up * 0.3f;   // chest height: what the camera must see
+            bool framingBad = false;                      // camera squeezed so close it would only show floor / legs
 
             switch (Shot)
             {
@@ -383,48 +347,22 @@ namespace VGuns.Broadcast
                     float dist = WideDistance(head, c) * (1f - Mathf.Min(0.15f, t * 0.02f));   // slow push-in
                     Vector3 want = WidePosition(c, shotYaw + yawOffset, dist, true);
                     desiredPos = Resolve(c + Vector3.up * 0.5f, want);
+                    if (Vector3.Distance(desiredPos, want) > 0.6f * dist) framingBad = true;   // pulled in under an overhang
                     desiredRot = Quaternion.LookRotation(Vector3.Lerp(c, head, 0.35f) - desiredPos, Vector3.up);
                     posSmooth = 0.45f;
                     rotSharpness = 4f;
                     break;
                 }
-                case ShotKind.ORBIT_Player:
+                default: // ORBIT_Player
                 {
                     orbitAngle += 12f * dt;
                     Vector3 pivot = head - Vector3.up * 0.35f;
                     Vector3 want = pivot + Dir(orbitAngle) * 3.3f + Vector3.up * 0.9f;
                     desiredPos = Resolve(pivot, want);
+                    if (Vector3.Distance(desiredPos, pivot) < 1.4f) framingBad = true;   // squeezed against a wall
                     desiredRot = Quaternion.LookRotation(pivot - desiredPos, Vector3.up);
                     posSmooth = 0.3f;
                     rotSharpness = 5f;
-                    break;
-                }
-                default: // CINE_Action
-                {
-                    if (state.IsDead)
-                    {
-                        // crane up and away from where the player fell
-                        float k = Mathf.Clamp01(t / 3.5f);
-                        float e = k * k * (3f - 2f * k);
-                        Vector3 ground = new Vector3(head.x, floorY, head.z);
-                        orbitAngle += 10f * dt;
-                        Vector3 end = Resolve(ground + Vector3.up * 0.8f, ground + Dir(orbitAngle) * 3f + Vector3.up * 4.5f);
-                        desiredPos = Vector3.Lerp(deathStartPos, end, e);
-                        Quaternion endRot = Quaternion.LookRotation(ground + Vector3.up * 0.3f - end, Vector3.up);
-                        desiredRot = Quaternion.Slerp(deathStartRot, endRot, e);
-                        snapNext = true;      // fully scripted move
-                        subject = ground + Vector3.up * 0.3f;
-                        break;
-                    }
-                    float p = Mathf.Clamp01(t / 3f);
-                    p = p * p * (3f - 2f * p);
-                    desiredPos = Resolve(head, CinePosition(head, sideSign, p));
-                    // player's shoulder in the foreground, the enemy that died in the middle of frame
-                    Vector3 look = Vector3.Lerp(head, cineTarget, 0.6f);
-                    if (Vector3.Distance(head, cineTarget) > 12f) look = head + (cineTarget - head).normalized * 7f;
-                    desiredRot = Quaternion.LookRotation(look - desiredPos, Vector3.up);
-                    posSmooth = 0.2f;
-                    rotSharpness = 6f;
                     break;
                 }
             }
@@ -439,7 +377,7 @@ namespace VGuns.Broadcast
             if (snapNext)
             {
                 cam.SetPositionAndRotation(desiredPos, desiredRot);
-                snapNext = Shot == ShotKind.CINE_Action && state.IsDead;
+                snapNext = false;
                 velocity = Vector3.zero;
             }
             else
@@ -449,7 +387,7 @@ namespace VGuns.Broadcast
             }
 
             // Visibility watchdog: the director leaves a shot that cannot see the player.
-            if (Shot == ShotKind.FPV_Stabilized || CanSee(cam.position, subject)) blockedTime = 0f;
+            if (Shot == ShotKind.FPV_Stabilized || (!framingBad && CanSee(cam.position, subject))) blockedTime = 0f;
             else blockedTime += dt;
 
             // Wide: if the view got blocked, look for another clear direction (once a second at most).

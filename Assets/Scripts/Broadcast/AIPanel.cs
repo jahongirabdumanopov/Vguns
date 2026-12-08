@@ -34,7 +34,6 @@ namespace VGuns.Broadcast
             new Color(0.30f, 0.75f, 1.00f),   // FPV
             new Color(1.00f, 0.72f, 0.25f),   // WIDE
             new Color(0.35f, 0.90f, 0.55f),   // ORBIT
-            new Color(0.85f, 0.40f, 1.00f),   // CINE
         };
 
         public bool Visible { get; private set; }

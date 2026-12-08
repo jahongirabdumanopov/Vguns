@@ -11,7 +11,7 @@ namespace VGuns.Broadcast
     /// Boots automatically (no scene setup needed). Persists across scenes, runs the
     /// web server, and starts a SessionController whenever a gameplay scene loads.
     ///
-    /// Keyboard (Editor / PC):  1 FPV · 2 TPV · 3 CINE · 0 AUTO · = good cut · - bad cut · F1 panel
+    /// Keyboard (Editor / PC):  1 FPV · 2 WIDE · 3 ORBIT · 0 AUTO · = good cut · - bad cut · F1 panel
     /// </summary>
     public class BroadcastHub : MonoBehaviour
     {
@@ -151,8 +151,8 @@ namespace VGuns.Broadcast
             var kb = UnityEngine.InputSystem.Keyboard.current;
             if (kb == null || Session == null) return;
             if (kb.digit1Key.wasPressedThisFrame) Session.HandleCommand(new ServerCommand { Kind = "camera", Arg = "fpv" });
-            if (kb.digit2Key.wasPressedThisFrame) Session.HandleCommand(new ServerCommand { Kind = "camera", Arg = "tpv" });
-            if (kb.digit3Key.wasPressedThisFrame) Session.HandleCommand(new ServerCommand { Kind = "camera", Arg = "cine" });
+            if (kb.digit2Key.wasPressedThisFrame) Session.HandleCommand(new ServerCommand { Kind = "camera", Arg = "wide" });
+            if (kb.digit3Key.wasPressedThisFrame) Session.HandleCommand(new ServerCommand { Kind = "camera", Arg = "orbit" });
             if (kb.digit0Key.wasPressedThisFrame) Session.HandleCommand(new ServerCommand { Kind = "camera", Arg = "auto" });
             if (kb.equalsKey.wasPressedThisFrame) Session.HandleCommand(new ServerCommand { Kind = "rate", Arg = "1" });
             if (kb.minusKey.wasPressedThisFrame) Session.HandleCommand(new ServerCommand { Kind = "rate", Arg = "-1" });

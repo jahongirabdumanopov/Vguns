@@ -59,15 +59,14 @@ namespace VGuns.Broadcast
     }
 
     /// <summary>
-    /// AI camera director with four angles: First person, Wide, Orbit, Cinematic.
+    /// AI camera director with three angles: First person, Wide, Orbit.
     /// Every tick the utility brain (DirectorPolicy) scores the angles from the game state.
     /// Broadcast shot grammar on top of it:
     ///   - minimum hold per shot, and a challenger must win for ConfirmTime before a cut (no ping-pong)
-    ///   - events cut straight to their angle: kill / multi-kill / bullet time -> Cinematic, new wave -> Wide
-    ///   - Cinematic is a short moment (about 2.5 s) with a cooldown so it stays special
+    ///   - a new wave cuts straight to Wide; a kill favours First person (the player's own view of it)
     ///   - shot fatigue lowers the score of a shot held too long
     ///   - if the spectator camera cannot see the player, leave that shot
-    ///   - player death: Cinematic, held
+    ///   - player death: Wide over the spot where the player fell, held
     /// A viewer can override from the web page / VR AI Director app; the AI keeps scoring and the
     /// human choice is logged.
     /// </summary>
@@ -79,7 +78,6 @@ namespace VGuns.Broadcast
         public float EventMinHold = 0.8f;
         public float ConfirmTime = 0.6f;
         public float SwitchMargin = 0.35f;
-        public float CinematicCooldown = 6f;
         public float BlockedTolerance = 0.8f;
 
         public DirectorPolicy Policy { get; private set; }
@@ -106,7 +104,6 @@ namespace VGuns.Broadcast
         float nextTick;
         GameEventType? pendingTrigger;
         float pendingTriggerTime;
-        float lastCinematicEnd = -999f;
         bool deathHandled;
         int challenger = -1;
         float challengerSince;
@@ -131,9 +128,6 @@ namespace VGuns.Broadcast
             switch (t)
             {
                 case GameEventType.PlayerDeath: return 5;
-                case GameEventType.MultiKill: return 4;
-                case GameEventType.EnemyKilled: return 3;
-                case GameEventType.BulletTimeStarted: return 3;
                 case GameEventType.WaveStarted: return 2;
                 default: return 0;
             }
@@ -197,22 +191,11 @@ namespace VGuns.Broadcast
             Tick(now);
         }
 
-        bool CinematicAllowed(float now)
-        {
-            if (rig.Angle == CameraAngle.Cinematic) return true;
-            if (pendingTrigger == GameEventType.MultiKill) return true;
-            return now - lastCinematicEnd > CinematicCooldown;
-        }
-
         /// <summary>Which angle an event asks for, or null if the event does not force a cut.</summary>
         CameraAngle? EventAngle(GameEventType t, float now)
         {
             switch (t)
             {
-                case GameEventType.EnemyKilled:
-                case GameEventType.MultiKill:
-                case GameEventType.BulletTimeStarted:
-                    return CinematicAllowed(now) ? CameraAngle.Cinematic : (CameraAngle?)null;
                 case GameEventType.WaveStarted:
                     return CameraAngle.Wide;
                 default:
@@ -227,7 +210,7 @@ namespace VGuns.Broadcast
             float held = now - rig.ShotStartTime;
 
             DirectorFeatures.Build(state, current, held, features);
-            Policy.Predict(features, current, held, CinematicAllowed(now), Probs);
+            Policy.Predict(features, current, held, Probs);
             HeuristicDirector.Predict(features, RuleProbs);
 
             int best = ArgMax(Policy.Scores);
@@ -254,7 +237,7 @@ namespace VGuns.Broadcast
                 if (!deathHandled)
                 {
                     deathHandled = true;
-                    Cut(CameraAngle.Cinematic, "PlayerDeath", DecisionSource.AI, "PlayerDeath -> CINE: player died, show the fall", held, true);
+                    Cut(CameraAngle.Wide, "PlayerDeath", DecisionSource.AI, "PlayerDeath -> WIDE: player died, show where they fell", held, true);
                 }
                 pendingTrigger = null;
             }
@@ -279,14 +262,7 @@ namespace VGuns.Broadcast
                     Cut((CameraAngle)alt, "Blocked", DecisionSource.Rule, "Camera view blocked by the level -> " + CameraTaxonomy.Code((CameraAngle)alt), held, false);
                     challenger = -1;
                 }
-                // 3. Cinematic is a moment, not a state.
-                else if (current == CameraAngle.Cinematic && held >= spec.MaxHold)
-                {
-                    int alt = BestOther(current, false);
-                    Cut((CameraAngle)alt, "CineEnd", DecisionSource.Rule, "Cinematic moment over -> " + CameraTaxonomy.Code((CameraAngle)alt) + Because((CameraAngle)alt), held, false);
-                    challenger = -1;
-                }
-                // 4. Utility switch, only after a minimum hold and if the challenger keeps winning.
+                // 3. Utility switch, only after a minimum hold and if the challenger keeps winning.
                 else if (best != (int)current && minHeld && Policy.Scores[best] - Policy.Scores[(int)current] > SwitchMargin)
                 {
                     if (challenger != best) { challenger = best; challengerSince = now; }
@@ -300,14 +276,14 @@ namespace VGuns.Broadcast
                 {
                     challenger = -1;
                 }
-                // 5. Hard safety net in case scores tie for a long time.
+                // 4. Hard safety net in case scores tie for a long time.
                 if (rig.Angle == current && held > spec.MaxHold + 6f)
                 {
                     int alt = BestOther(current, false);
                     Cut((CameraAngle)alt, "MaxHold", DecisionSource.Rule, "Held " + held.ToString("0.0") + "s -> " + CameraTaxonomy.Code((CameraAngle)alt), held, false);
                 }
 
-                // An event that could not be used (e.g. kill during the cinematic cooldown) is dropped.
+                // An event that did not need a cut (already on its angle) is dropped.
                 if (pendingTrigger.HasValue && (evAngle == null || current == evAngle.Value) && held >= EventMinHold) pendingTrigger = null;
             }
 
@@ -320,7 +296,7 @@ namespace VGuns.Broadcast
             int alt = -1;
             for (int i = 0; i < Probs.Length; i++)
             {
-                if (i == (int)current || i == (int)CameraAngle.Cinematic) continue;
+                if (i == (int)current) continue;
                 if (alt < 0 || Policy.Scores[i] > Policy.Scores[alt]) alt = i;
             }
             return alt;
@@ -334,7 +310,6 @@ namespace VGuns.Broadcast
 
             ShotKind from = rig.Shot;
             ShotKind to = HasOverride && LockedShot.HasValue ? LockedShot.Value : CameraTaxonomy.ShotOf(angle);
-            if (CameraTaxonomy.AngleOf(from) == CameraAngle.Cinematic && angle != CameraAngle.Cinematic) lastCinematicEnd = GameEventBus.Now;
 
             var d = new DirectorDecision
             {
@@ -364,12 +339,6 @@ namespace VGuns.Broadcast
             telemetry.LogDecision(d);
             GameEventBus.Raise(GameEventType.CameraCut, rig.Cam.transform.position, source.ToString(), to.ToString(), d.Confidence,
                 CameraTaxonomy.Code(CameraTaxonomy.AngleOf(from)) + "->" + CameraTaxonomy.Code(angle));
-        }
-
-        string Because(CameraAngle a)
-        {
-            string why = Policy.Why(a, 2);
-            return string.IsNullOrEmpty(why) ? "" : " (" + why + ")";
         }
 
         /// <summary>Human-readable reason: the trigger, the angle, its confidence and the top scoring considerations.</summary>

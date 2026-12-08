@@ -22,7 +22,7 @@ namespace VGuns.Broadcast
     ///   GET /stream.mjpg           live MJPEG video of the AI-directed camera
     ///   GET /frame.jpg             latest single frame
     ///   GET /api/state             JSON: director decision, probabilities, metrics, events
-    ///   GET /api/camera?mode=fpv|wide|orbit|cine|auto   viewer override
+    ///   GET /api/camera?mode=fpv|wide|orbit|auto   viewer override
     ///   GET /api/rate?value=1|-1   rate the current camera choice
     ///   GET /api/sessions          list of telemetry sessions
     ///   GET /telemetry/&lt;session&gt;/&lt;file&gt;.csv   download a CSV

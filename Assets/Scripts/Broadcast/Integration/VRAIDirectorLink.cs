@@ -23,8 +23,7 @@ namespace Capstone.AutoDirector
     ///  - The app's four cameras map onto VGun's shot taxonomy:
     ///       CloseUp -> FPV_Stabilized (first person)
     ///       Wide    -> WIDE_Overview
-    ///       Orbit   -> ORBIT_Player
-    ///       Follow  -> CINE_Action (cinematic)
+    ///       Orbit   -> ORBIT_Player (Follow also maps to the orbit)
     ///  - Styles / timing set DirectorAI.MinHold and SpectatorRig.SmoothingScale.
     ///  - The program camera is drawn full-window on display 0 (the headset mirror is turned off), since
     ///    there is no ProgramOutput component. Unity 2020.3 has no FindFirstObjectByType, so none is used.
@@ -152,8 +151,7 @@ namespace Capstone.AutoDirector
             {
                 case ShotKind.FPV_Stabilized: return AppShot.CloseUp;
                 case ShotKind.WIDE_Overview: return AppShot.Wide;
-                case ShotKind.ORBIT_Player: return AppShot.Orbit;
-                default: return AppShot.Follow;   // CINE_Action
+                default: return AppShot.Orbit;   // ORBIT_Player
             }
         }
 
@@ -162,7 +160,6 @@ namespace Capstone.AutoDirector
             switch (shot)
             {
                 case AppShot.CloseUp: return ShotKind.FPV_Stabilized;
-                case AppShot.Follow: return ShotKind.CINE_Action;
                 case AppShot.Wide: return ShotKind.WIDE_Overview;
                 default: return ShotKind.ORBIT_Player;
             }

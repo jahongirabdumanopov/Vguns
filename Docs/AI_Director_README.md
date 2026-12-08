@@ -39,22 +39,22 @@ The easiest way on any platform: the web viewer has a **Telemetry sessions** pan
 
 ## 2. Camera taxonomy
 
-There are 4 angles (First person, Wide, Orbit, Cinematic), one shot each. See `Docs/CameraTaxonomy.md`.
+There are 3 angles (First person, Wide, Orbit), one shot each. See `Docs/CameraTaxonomy.md`.
 
 ## 3. Director AI
 
-- **Features (21):** health, low health, enemies alive, nearest enemy distance, enemies in attack range,
+- **Features (20):** health, low health, enemies alive, nearest enemy distance, enemies in attack range,
   shots / hits taken / kills in a recent window, head angular speed, player speed, time in the current shot,
   the current angle, plus event flags: dead, kill in the last 1.5 s, hit in the last 1 s, wave start in the last 3 s,
   reloading, bullet time.
 - **Brain:** utility scoring (`DirectorPolicy.cs`). Each angle gets a score from named, weighted considerations
   (shooting with steady aim → FPV, several enemies / under fire / fast head motion / new wave → Wide,
-  downtime / reloading / low health → Orbit, enemy killed / bullet time / death → Cinematic) plus hysteresis and shot fatigue.
+  downtime / reloading / low health → Orbit, player death → Wide) plus hysteresis and shot fatigue.
   It is deterministic: the same situation always gives the same angle. The bars show a softmax of the scores.
-- **Shot grammar:** minimum hold, a challenger must win for 0.6 s before a cut, event cuts, cinematic cooldown,
+- **Shot grammar:** minimum hold, a challenger must win for 0.6 s before a cut, wave cuts to Wide,
   blocked-view watchdog, death handling (see the taxonomy doc).
 - **Explanations:** every cut stores the considerations that won, e.g.
-  `EnemyKilled -> CINE (p=0.97): enemy killed | Action` or `Situation -> WIDE (p=0.71): 4 enemies around, player under fire | Overview`.
+  `Situation -> FPV (p=0.80): shooting with steady aim, enemy killed | Stabilized` or `Situation -> WIDE (p=0.71): 4 enemies around, player under fire | Overview`.
 - **Baseline:** the white tick is a naive one-rule-per-situation director, for comparison.
 
 The earlier MLP (`Assets/Resources/DirectorAI/director_policy.json`, `Tools/DirectorTraining`) was trained to imitate a
@@ -66,7 +66,7 @@ When the level starts, the game opens **http://localhost:8080** in your browser 
 
 - Live video of the AI-directed spectator camera (MJPEG, 1280×720 at 30 fps on PC, 960×540 at 20 fps on Quest).
 - LIVE badge, current angle (AI / MANUAL), a lower-third with the shot name and the AI's reason, and a flash on every cut.
-- Buttons: **AUTO**, **First person**, **Wide**, **Orbit**, **Cinematic**, **👍 Good cut**, **👎 Bad cut**, **Flip**, **Fullscreen**.
+- Buttons: **AUTO**, **First person**, **Wide**, **Orbit**, **👍 Good cut**, **👎 Bad cut**, **Flip**, **Fullscreen**.
   Keys: `0` auto, `1` `2` `3` angles, `=` / `-` rate.
 - AI decision bars (model) with white ticks (rule baseline), assessment metrics, game stats, the shot timeline for the last 2 minutes, the decision log, the event feed and the CSV downloads.
 
@@ -90,7 +90,7 @@ VGun can be launched and controlled by the VR AI Director desktop app. The link 
 (VGun has no AutoDirector package). It only wakes up when the app launches the game (`VRAIDETECTOR_PIPE` is set). Then:
 
 - the game window shows VGun's AI spectator camera instead of the headset mirror, and the app captures and streams it;
-- the app's camera lock maps **CloseUp** to first person, **Wide** to wide, **Orbit** to orbit and **Follow** to cinematic.
+- the app's camera lock maps **CloseUp** to first person, **Wide** to wide, and **Orbit** and **Follow** to orbit.
   A lock holds that exact shot ("Manual camera"), and **Automatic** hands control back to the AI;
 - the app's styles set the director's minimum shot length and camera smoothing: Action 1.5 s, Balanced 2.5 s, Calm 4 s;
 - the director also runs in the menu, so the app has a picture as soon as the game opens. The browser doesn't open on its own.

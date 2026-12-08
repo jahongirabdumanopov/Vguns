@@ -9,7 +9,7 @@ You are working on the Unity project for **VGun** on this Windows PC. Your goal:
 
 **VGun is different from the other games:** it does **not** use the AutoDirector package (`com.capstone.autodirector`). It has its own AI camera director (`Assets/Scripts/Broadcast/`, namespace `VGuns.Broadcast`), and the VR AI Director link has **already been adapted** to it: `Assets/Scripts/Broadcast/Integration/VRAIDirectorLink.cs` (class `Capstone.AutoDirector.VRAIDirectorLink`, same pipe protocol). **Do not copy the kit's `AutoDirector-link/VRAIDirectorLink.cs` into this project.** It would not compile (there is no AutoDirector package, and it uses `FindFirstObjectByType`, which Unity 2020.3 doesn't have), and two classes with the same name would clash.
 
-How the app's cameras map onto VGun's shots: **CloseUp** = first person, **Wide** = wide, **Orbit** = orbit, **Follow** = cinematic.
+How the app's cameras map onto VGun's shots: **CloseUp** = first person, **Wide** = wide, **Orbit** and **Follow** = orbit.
 
 Use the command line where you can. Use computer use when a step only works in a GUI: the Unity Editor, the VR AI Director app, or a sign-in page. Other Claude sessions on this PC may be doing the same for other games and share this screen. Before any computer-use step, make sure no other session is using the screen; if one is, wait. Never type passwords, tokens or stream keys yourself: when a sign-in is needed, ask me to do it and wait.
 
@@ -65,7 +65,7 @@ $writer.WriteLine('{"type":"command","kind":"Automatic"}')
 $client.Dispose(); Stop-Process -Id $game.Id
 ```
 
-While it runs, the game's desktop window should show VGun's AI spectator camera (first person, wide, orbit or cinematic, with a teal stand-in body for the player), not the headset mirror. Take a screenshot to confirm. If the first telemetry lines say `"Ready":false` with `"Warning":"VGun director is starting"`, read a few more lines; it becomes ready after the first director decision (under a second). If the pipe never connects or the window shows the headset mirror, report the error and the game's `Player.log` (`%USERPROFILE%\AppData\LocalLow\Metis Studio's\Virtual Guns\Player.log`, lines with `[VGun]`, `[Broadcast]`, `[DirectorAI]` or exceptions).
+While it runs, the game's desktop window should show VGun's AI spectator camera (first person, wide or orbit, with a teal stand-in body for the player), not the headset mirror. Take a screenshot to confirm. If the first telemetry lines say `"Ready":false` with `"Warning":"VGun director is starting"`, read a few more lines; it becomes ready after the first director decision (under a second). If the pipe never connects or the window shows the headset mirror, report the error and the game's `Player.log` (`%USERPROFILE%\AppData\LocalLow\Metis Studio's\Virtual Guns\Player.log`, lines with `[VGun]`, `[Broadcast]`, `[DirectorAI]` or exceptions).
 
 ### 5. Package
 
